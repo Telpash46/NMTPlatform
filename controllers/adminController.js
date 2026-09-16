@@ -325,6 +325,12 @@ function formatDateUk(value) {
   return d.toLocaleString("uk-UA");
 }
 
+function toIsoString(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 function scoreBySlug(scores, slug) {
   if (!scores || typeof scores !== "object") return 0;
   return Number(scores[slug] || 0);
@@ -542,6 +548,7 @@ exports.getAdminActiveSessions = async (req, res) => {
 
     const activeSessions = sessions
       .map((s) => {
+        try {
         const user = s.userId || {};
         const answersMap = getSessionAnswersObject(s);
         const questions = Array.isArray(s.questions) ? s.questions : [];
@@ -573,7 +580,7 @@ exports.getAdminActiveSessions = async (req, res) => {
           status: s.status,
           currentBlock: Number(s.currentBlock) || 1,
           inBreak: !!s.inBreak,
-          startedAt: s.startedAt?.toISOString() || null,
+          startedAt: toIsoString(s.startedAt),
           currentQuestionNumber: currentQuestion?.questionNumber || null,
           currentQuestionText: currentQuestion?.questionText || currentQuestion?.question || null,
           currentQuestionType: currentQuestion?.type || null,
@@ -593,7 +600,16 @@ exports.getAdminActiveSessions = async (req, res) => {
                 }, null)
               : null,
         };
+        } catch (err) {
+          console.error(
+            "[getAdminActiveSessions] Failed to build session row",
+            s?._id?.toString?.() || "unknown",
+            err
+          );
+          return null;
+        }
       })
+      .filter(Boolean)
       // Фільтрувати та сховати сессії які перевищили 6 годин
       .filter((session) => !session.isTimeExpired);
 
