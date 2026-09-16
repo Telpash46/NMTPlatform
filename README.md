@@ -1,0 +1,182 @@
+# NMT Platform
+
+A full-stack practice platform for the Ukrainian National Multi-Subject Test (NMT). The project combines a student-facing testing interface, an administrator workspace, MongoDB-backed sessions and users, JSON question banks, answer scoring, and export utilities.
+
+> This repository contains the backend and the bundled web client. The Express server serves the client from `public/` and exposes the application API from the same process.
+
+## Highlights
+
+- Student login and exam access control
+- NMT sessions with two timed blocks and an inter-block break
+- Question bank support for multiple subjects and test variants
+- Variant 1 and Variant 2 content loading
+- Autosaving answers during an active session
+- Result calculation and score breakdowns
+- Fullscreen-exit tracking and session invalidation support
+- Admin result review, manual grading, timer control, and session management
+- Student import and XLSX result/answer exports
+- PDF and reference-material delivery through the web server
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[Student or admin browser] --> Express[Express server]
+    Express --> Client[public/ web client]
+    Express --> API[REST API]
+    API --> Mongo[(MongoDB)]
+    API --> Banks[data/question_bank JSON]
+    API --> Scoring[services/scoringService.js]
+    Express --> Ref[docs/ref reference materials]
+```
+
+## Requirements
+
+- Node.js 18 or newer
+- npm
+- MongoDB 6 or newer, either local or hosted
+- A populated `.env` file
+
+## Quick Start
+
+```bash
+npm install
+npm start
+```
+
+The server listens on `http://localhost:80` by default. Set `PORT` in `.env` when port 80 is unavailable, for example `PORT=3000`.
+
+Open the application at:
+
+```text
+http://localhost:3000/
+```
+
+When using the default port, use `http://localhost/` instead.
+
+
+### Configuration notes
+
+- Use of .env file is mandatory. You can create it from the example file: .env.example
+
+## Application Flow
+
+1. The server connects to MongoDB.
+2. Users and subjects are seeded from the repository data/configuration.
+3. Question banks are loaded and cached in memory.
+4. The static web client is served from `public/`.
+5. Students authenticate, start a session, answer questions, and submit the session.
+6. Administrators review results, adjust grading where required, manage active sessions, and export reports.
+
+Each session stores a question snapshot and answer state, which helps preserve the content shown to a student even when source question-bank files change later.
+
+## API Overview
+
+### Authentication and questions
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/login` | Authenticate a student or administrator |
+| `GET` | `/questions` | Load questions for a session and selected variant |
+| `GET` | `/exam-status` | Read the public exam access status |
+
+### Student sessions
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/start-session` | Create a testing session |
+| `GET` | `/session/:id` | Read a session |
+| `POST` | `/save-answer` | Save an answer |
+| `POST` | `/update-block` | Update the active block |
+| `POST` | `/finish-block1` | Finish the first block |
+| `POST` | `/start-block2` | Start the second block |
+| `POST` | `/finish-session` | Finish the complete session |
+| `GET` | `/result/:sessionId` | Read a finished result |
+| `POST` | `/report-fullscreen-exit` | Record a fullscreen exit |
+| `POST` | `/update-elective-subject` | Update the selected elective subject |
+
+### Administration
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/admin/results` | List results |
+| `GET` | `/admin/results/:sessionId/details` | Read detailed session results |
+| `GET` | `/admin/active-sessions` | List active sessions |
+| `POST` | `/admin/active-sessions/:sessionId/finish` | Finish an active session |
+| `POST` | `/admin/results/:sessionId/grade-question` | Grade one question manually |
+| `POST` | `/admin/results/:sessionId/grade-question-pair` | Grade a question pair |
+| `POST` | `/admin/results/:sessionId/review-question` | Mark a question for review |
+| `POST` | `/admin/results/recalculate-finished` | Recalculate finished results |
+| `POST` | `/admin/results/mark-question-correct` | Mark a question correct globally |
+| `DELETE` | `/admin/results/:sessionId` | Delete a result |
+| `GET` | `/admin/students` | List students |
+| `POST` | `/admin/students/import` | Import students |
+| `GET` | `/admin/export/results.xlsx` | Export results to XLSX |
+| `GET` | `/admin/export/answers.xlsx` | Export answers to XLSX |
+| `GET` | `/admin/exam-settings` | Read exam settings |
+| `POST` | `/admin/exam-settings` | Update exam settings |
+| `POST` | `/admin/set-timer` | Adjust an active timer |
+
+## Question Banks and Data
+
+- `data/question_bank/` contains the primary JSON question banks.
+- `data/question_bank_variant2/` contains Variant 2 material and overrides.
+- `data/test_structure.json` describes the test structure used by the seed/import helpers.
+- `data/users.json` and related JSON files support local seeding and import workflows.
+- `docs/ref/` contains reference materials exposed at `/ref/`.
+- The question-bank loader assigns stable IDs in the form `<file-stem>_<number>` and caches the merged result during the process lifetime.
+
+The `data/` directory is ignored by Git in this working copy. Restore or provide the required data files before starting a fresh deployment.
+
+## Useful Commands
+
+| Command | Description |
+| --- | --- |
+| `npm start` | Start the HTTP/HTTPS application server |
+| `npm run import:questions` | Import the default question data |
+| `npm run import:questions:ukr` | Import Ukrainian language questions |
+| `npm run import:questions:history` | Import history questions |
+| `npm run import:questions:english` | Import English questions |
+| `npm run import:questions:physics` | Import physics questions |
+| `npm run import:questions:chemistry` | Import chemistry questions |
+| `npm run import:questions:geography` | Import geography questions |
+| `npm run import:questions:variant2` | Import Variant 2 data |
+| `npm run sync:physics-v1-from-v2` | Synchronize physics Variant 1 data from Variant 2 |
+| `npm run generate:answer-pdfs` | Generate answer-key PDFs |
+| `npm run test:scoring` | Run the scoring check script |
+| `npm run smoke:variants` | Run the variant smoke check |
+
+Import and synchronization commands can modify database content. Run them against the intended MongoDB database and back up production data first.
+
+## Project Layout
+
+```text
+config/          MongoDB and application configuration
+controllers/     Request handlers for auth, questions, sessions, and admin tools
+data/            Question banks, seed data, and generated exports
+helpers/         Question loading, normalization, access, and import helpers
+models/          Mongoose models for users, subjects, questions, and sessions
+public/          Student/admin web client and static assets
+routes/          Express route definitions
+scripts/         Import, synchronization, audit, export, and diagnostic utilities
+services/        Shared domain services, including scoring
+docs/ref/        Reference materials served by the application
+server.js        Application bootstrap and HTTP/HTTPS server
+```
+
+## Development Notes
+
+- The project uses CommonJS modules (`require`/`module.exports`).
+- Static HTML, JavaScript, CSS, and JSON files are served with development cache prevention enabled outside production.
+- The server can serve reference PDFs inline from `/ref/` for use in the test interface.
+- There is currently no configured automated test command in `package.json`; the repository relies on focused scripts such as `test:scoring` and `smoke:variants` for checks.
+
+## Deployment Checklist
+
+- Set a production `MONGODB_URI` and a non-default `PORT`.
+- Replace development authentication and configure proper admin authorization.
+- Keep `.env`, TLS keys, certificates, and generated data outside version control.
+- Verify both question-bank directories are present on the host.
+- Confirm `docs/ref/` contains the reference files expected by the client.
+- Run scoring and variant smoke checks against a staging database.
+- Use HTTPS and restrict access to administrative endpoints at the network and application layers.
