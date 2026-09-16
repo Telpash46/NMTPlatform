@@ -507,6 +507,7 @@ exports.getAdminResults = async (req, res) => {
       $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
     })
       .sort({ finishedAt: -1 })
+      .allowDiskUse(true)
       .lean();
 
     const rows = await Promise.all(
@@ -543,6 +544,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     })
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1 })
+      .allowDiskUse(true)
       .lean();
 
 
