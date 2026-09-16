@@ -1119,20 +1119,40 @@ examCloseBtn?.addEventListener("click", async () => {
   }
 });
 
-// ===== Прелоадер: дочекатися початкових даних =====
+// ===== Прелоадер: прогрес за фактом завантажених даних =====
 const PRELOADER_MIN_MS = 700;
 const preloaderStart = Date.now();
+const TOTAL_LOADER_STEPS = 4;
+let loaderSteps = 0;
+
+function setLoaderProgress(pct) {
+  const fill = document.querySelector(".loader-fill");
+  const pctEl = document.querySelector(".loader-progress");
+  if (fill) fill.style.width = pct + "%";
+  if (pctEl) pctEl.textContent = Math.round(pct) + "%";
+}
+
+function markLoaderStep() {
+  loaderSteps = Math.min(loaderSteps + 1, TOTAL_LOADER_STEPS);
+  setLoaderProgress((loaderSteps / TOTAL_LOADER_STEPS) * 100);
+}
 
 function hidePreloader() {
   const loader = document.getElementById("page-loader");
   if (!loader) return;
+  setLoaderProgress(100);
   loader.classList.add("done");
   setTimeout(() => {
     if (loader.parentNode) loader.parentNode.removeChild(loader);
   }, 450);
 }
 
-Promise.allSettled([loadExamGate(), loadAdminResults(), loadAdminStudents(), loadActiveSessions()]).then(() => {
+setLoaderProgress(12);
+
+const bootLoads = [loadExamGate(), loadAdminResults(), loadAdminStudents(), loadActiveSessions()];
+bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
+
+Promise.allSettled(bootLoads).then(() => {
   const wait = Math.max(0, PRELOADER_MIN_MS - (Date.now() - preloaderStart));
   setTimeout(hidePreloader, wait);
 });
