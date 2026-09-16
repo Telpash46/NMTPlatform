@@ -56,7 +56,7 @@ loginForm.addEventListener("submit", async (e) => {
       clearOldTestSession();
       localStorage.setItem("user", JSON.stringify(data.user));
       const role = String(data.user?.role || "student").trim().toLowerCase();
-      window.location.href = role !== "student" ? "/admin.html" : "/test.html";
+      window.location.href = role !== "student" ? "/admin" : "/test.html";
     } else {
       message.textContent = data.message || "Невірний логін або пароль";
     }

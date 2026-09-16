@@ -1119,9 +1119,23 @@ examCloseBtn?.addEventListener("click", async () => {
   }
 });
 
-loadExamGate();
-loadAdminResults();
-loadAdminStudents();
+// ===== Прелоадер: дочекатися початкових даних =====
+const PRELOADER_MIN_MS = 700;
+const preloaderStart = Date.now();
+
+function hidePreloader() {
+  const loader = document.getElementById("page-loader");
+  if (!loader) return;
+  loader.classList.add("done");
+  setTimeout(() => {
+    if (loader.parentNode) loader.parentNode.removeChild(loader);
+  }, 450);
+}
+
+Promise.allSettled([loadExamGate(), loadAdminResults(), loadAdminStudents(), loadActiveSessions()]).then(() => {
+  const wait = Math.max(0, PRELOADER_MIN_MS - (Date.now() - preloaderStart));
+  setTimeout(hidePreloader, wait);
+});
 
 // ===== Active Sessions Real-time Support =====
 

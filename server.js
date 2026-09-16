@@ -48,6 +48,13 @@ function createApp() {
     res.sendFile(path.join(publicPath, "test.html"));
   });
 
+  app.get("/admin", (req, res) => {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+    res.sendFile(path.join(publicPath, "admin.html"));
+  });
+
   const staticOpts = {
     setHeaders(res, filePath) {
       if (/\.(html|js|css|json)$/i.test(filePath)) {
