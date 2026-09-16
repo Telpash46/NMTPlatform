@@ -238,7 +238,7 @@ function createDetailsRow(report, index) {
   detailsRow.style.display = "none";
 
   const cell = document.createElement("td");
-  cell.colSpan = 14;
+  cell.colSpan = 15;
 
   cell.innerHTML = `<div class="hint">Натисніть "Детальніше", щоб завантажити звіт по відповідях.</div>`;
 
@@ -676,7 +676,7 @@ function renderTable(results) {
   }
   if (!Array.isArray(results) || results.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="13">Немає результатів для відображення.</td>`;
+    tr.innerHTML = `<td colspan="15">Немає результатів для відображення.</td>`;
     resultsBody.appendChild(tr);
     return;
   }
@@ -839,6 +839,7 @@ async function loadAdminResults() {
     const filtered = filterResults(allResults, resultsSearchQuery);
     statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
     renderTable(filtered);
+    updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження admin results:", error);
     statusText.textContent = "Помилка завантаження результатів.";
@@ -1000,6 +1001,7 @@ async function loadAdminStudents() {
     allStudents = Array.isArray(data.students) ? data.students : [];
     studentsStatus.textContent = `Користувачів: ${allStudents.length}`;
     renderStudentsTable(allStudents);
+    updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження користувачів:", error);
     studentsStatus.textContent = "Помилка завантаження користувачів.";
@@ -1062,6 +1064,13 @@ async function loadExamGate() {
     examGateStatus.textContent = open
       ? "Статус: тестування відкрите. Учні можуть увійти та почати сесію."
       : "Статус: тестування закрите. Учні не можуть увійти.";
+    const overviewExamStatus = document.getElementById("overviewExamStatus");
+    if (overviewExamStatus) {
+      overviewExamStatus.textContent = open ? "Тестування відкрите" : "Тестування закрите";
+    }
+    document.querySelectorAll("[data-exam-dot]").forEach((dot) => {
+      dot.classList.toggle("ok", !!open);
+    });
     if (examOpenBtn) examOpenBtn.disabled = !!open;
     if (examCloseBtn) examCloseBtn.disabled = !open;
   } catch (e) {
@@ -1237,6 +1246,7 @@ async function loadActiveSessions() {
     }
 
     renderActiveSessionsTable(activeSessions);
+    updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження активних сесій:", error);
     activeSessionsStatus.textContent = "Помилка завантаження активних сесій.";
@@ -1326,4 +1336,124 @@ if (setTimerBtn && setTimerSeconds) {
     setTimerBtn.disabled = false;
   });
 }
+
+// ===== Огляд (дашборд) =====
+function updateOverviewStats() {
+  const results = Array.isArray(allResults) ? allResults : [];
+  const annulled = results.filter((r) => isAnnulledStatus(r.status)).length;
+  const finished = results.length - annulled;
+  const map = {
+    students: Array.isArray(allStudents) ? allStudents.length : 0,
+    active: Array.isArray(activeSessions) ? activeSessions.length : 0,
+    results: results.length,
+    finished,
+    annulled,
+  };
+  Object.keys(map).forEach((key) => {
+    document.querySelectorAll(`[data-stat="${key}"]`).forEach((el) => {
+      el.textContent = String(map[key]);
+    });
+  });
+}
+
+// ===== Навігація розділів =====
+const SECTION_TITLES = {
+  overview: "Огляд",
+  "exam-gate": "Доступ учнів",
+  sessions: "Активні сесії",
+  import: "Імпорт учнів",
+  students: "Учні та акаунти",
+  results: "Результати тестування",
+  tools: "Інструменти",
+};
+
+function navigateToSection(sectionName) {
+  document.querySelectorAll(".section-page").forEach((s) => {
+    s.classList.toggle("active", s.id === "section-" + sectionName);
+  });
+  document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
+    const isActive = b.dataset.section === sectionName;
+    b.classList.toggle("active", isActive);
+    if (isActive) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  const title = document.getElementById("currentSectionTitle");
+  if (title) title.textContent = SECTION_TITLES[sectionName] || "Огляд";
+}
+
+function openSidebar() {
+  document.body.classList.add("sidebar-open");
+}
+
+function closeSidebar() {
+  document.body.classList.remove("sidebar-open");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".sidebar-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigateToSection(btn.dataset.section);
+      closeSidebar();
+    });
+  });
+  document.querySelectorAll("[data-goto]").forEach((el) => {
+    el.addEventListener("click", () => navigateToSection(el.dataset.goto));
+  });
+  const sidebarToggle = document.getElementById("sidebarToggle");
+  if (sidebarToggle) sidebarToggle.addEventListener("click", openSidebar);
+  const sidebarOverlay = document.getElementById("sidebarOverlay");
+  if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
+});
+
+// ===== Сповіщення =====
+let toastTimer = null;
+function showToast(message, type) {
+  const toast = document.getElementById("toast");
+  if (!toast) {
+    window.alert(message);
+    return;
+  }
+  toast.textContent = message;
+  toast.className = "toast show" + (type === "error" ? " error" : type === "success" ? " success" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.className = "toast";
+  }, 4200);
+}
+
+// ===== Тема оформлення =====
+const THEME_KEY = "nmt-admin-theme";
+
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch (_) {}
+  return "dark";
+}
+
+function applyAdminTheme(theme) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", theme === "dark");
+  root.classList.toggle("light", theme !== "dark");
+  const icon = document.querySelector("#themeToggleBtn [data-theme-icon]");
+  if (icon) {
+    icon.innerHTML =
+      theme === "dark"
+        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+        : '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>';
+  }
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch (_) {}
+}
+
+function toggleAdminTheme() {
+  const current = document.documentElement.classList.contains("dark") ? "dark" : "light";
+  applyAdminTheme(current === "dark" ? "light" : "dark");
+}
+
+document.getElementById("themeToggleBtn")?.addEventListener("click", toggleAdminTheme);
+
+applyAdminTheme(getInitialTheme());
 
