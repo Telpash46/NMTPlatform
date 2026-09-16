@@ -17,19 +17,15 @@ const questionRoutes = require("./routes/questionRoutes");
 const sessionRoutes = require("./routes/sessionRoutes");
 const { getDebugQuestions, getDebugBlock1 } = require("./routes/debugRoutes");
 
-async function bootstrap() {
-  await connectDB();
-  await seedUsersFromJson();
-  await seedSubjectsFromStructure();
-  loadMergedQuestionBank();
+let appPromise;
 
+function createApp() {
   const app = express();
 
   app.use(cors());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  /** Dev cache disable */
   if (process.env.NODE_ENV !== "production") {
     app.use((req, res, next) => {
       res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -43,7 +39,6 @@ async function bootstrap() {
   app.get("/api/debug/block1", getDebugBlock1);
 
   const publicPath = path.join(__dirname, "public");
-  /** Довідкові матеріали (HTML + PDF) лежать у docs/ref; посилання з test.html — /ref/... */
   const refMaterialsPath = path.join(__dirname, "docs", "ref");
 
   app.get("/test.html", (req, res) => {
@@ -61,7 +56,6 @@ async function bootstrap() {
     },
   };
 
-  /** Окремі заголовки для PDF у /ref — коректний показ у iframe в pdf-viewer */
   const refStaticOpts = {
     setHeaders(res, filePath) {
       if (/\.(html|js|css|json)$/i.test(filePath)) {
@@ -76,14 +70,10 @@ async function bootstrap() {
 
   app.use("/images", express.static(path.join(publicPath, "images"), staticOpts));
   if (fs.existsSync(refMaterialsPath)) {
-    console.log("[ref] Довідкові матеріали:", refMaterialsPath);
     app.use("/ref", express.static(refMaterialsPath, refStaticOpts));
-  } else {
-    console.warn("[ref] Каталог docs/ref не знайдено — посилання /ref/* не працюватимуть.");
   }
   const publicRefPath = path.join(publicPath, "ref");
   if (fs.existsSync(publicRefPath)) {
-    console.log("[ref] Додатково (override):", publicRefPath);
     app.use("/ref", express.static(publicRefPath, refStaticOpts));
   }
   app.use(express.static(publicPath, staticOpts));
@@ -96,13 +86,32 @@ async function bootstrap() {
   app.use("/", questionRoutes);
   app.use("/", sessionRoutes);
 
+  return app;
+}
+
+async function getApp() {
+  if (!appPromise) {
+    appPromise = (async () => {
+      await connectDB();
+      await seedUsersFromJson();
+      await seedSubjectsFromStructure();
+      loadMergedQuestionBank();
+      return createApp();
+    })();
+  }
+  return appPromise;
+}
+
+async function bootstrap() {
+  const app = await getApp();
+
   const port = Number(process.env.PORT) || 80;
 
   // =========================
   // 🔐 SSL CONFIG (HTTPS)
   // =========================
 
-  const useSSL = process.env.SSL_ENABLED;
+  const useSSL = String(process.env.SSL_ENABLED || "").toLowerCase() === "true";
 
   if (useSSL) {
     const sslOptions = {
@@ -120,7 +129,14 @@ async function bootstrap() {
   }
 }
 
-bootstrap().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+if (require.main === module) {
+  bootstrap().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}
+
+module.exports = async (req, res) => {
+  const app = await getApp();
+  return app(req, res);
+};

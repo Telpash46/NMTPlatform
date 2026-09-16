@@ -9,6 +9,10 @@ const MONGODB_URI = process.env.MONGODB_URI;
 async function connectDB() {
   mongoose.set("strictQuery", true);
 
+  if (!MONGODB_URI) {
+    throw new Error("MONGODB_URI is not configured. Add it to the deployment environment.");
+  }
+
   try {
     console.log("[db] Connecting to MongoDB…");
     await mongoose.connect(MONGODB_URI);
