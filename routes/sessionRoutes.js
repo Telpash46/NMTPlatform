@@ -1,0 +1,68 @@
+const express = require("express");
+const router = express.Router();
+
+const {
+  startSession,
+  saveAnswer,
+  getSessionById,
+  finishSession,
+  getResult,
+  updateBlock,
+  reportFullscreenExit,
+  finishBlock1,
+  startBlock2,
+  updateUserElectiveSubject,
+} = require("../controllers/sessionController");
+
+const {
+  getAdminResults,
+  getAdminResultDetails,
+  deleteAdminResult,
+  postMarkQuestionCorrectForAll,
+  postRecalculateFinishedResults,
+  postGradeQuestionForSession,
+  postGradeQuestionPairForSession,
+  postSetQuestionReviewForSession,
+  postImportStudents,
+  getAdminStudents,
+  exportResultsXlsx,
+  getExamSettings,
+  postExamSettings,
+  getExamStatusPublic,
+  getAdminActiveSessions,
+  adminFinishActiveSession,
+  adminSetTimer,
+  exportAnswersXlsx,
+} = require("../controllers/adminController");
+
+router.get("/exam-status", getExamStatusPublic);
+
+router.post("/start-session", startSession);
+router.post("/save-answer", saveAnswer);
+router.get("/session/:id", getSessionById);
+router.post("/finish-session", finishSession);
+router.get("/result/:sessionId", getResult);
+router.post("/update-block", updateBlock);
+router.post("/finish-block1", finishBlock1);
+router.post("/start-block2", startBlock2);
+router.post("/report-fullscreen-exit", reportFullscreenExit);
+router.post("/update-elective-subject", updateUserElectiveSubject);
+router.get("/admin/results", getAdminResults);
+router.get("/admin/active-sessions", getAdminActiveSessions);
+router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
+router.get("/admin/results/:sessionId/details", getAdminResultDetails);
+router.post("/admin/results/:sessionId/grade-question", postGradeQuestionForSession);
+router.post("/admin/results/:sessionId/grade-question-pair", postGradeQuestionPairForSession);
+router.post("/admin/results/:sessionId/review-question", postSetQuestionReviewForSession);
+router.delete("/admin/results/:sessionId", deleteAdminResult);
+router.post("/admin/results/mark-question-correct", postMarkQuestionCorrectForAll);
+router.post("/admin/results/recalculate-finished", postRecalculateFinishedResults);
+router.post("/admin/students/import", postImportStudents);
+router.get("/admin/students", getAdminStudents);
+router.get("/admin/export/results.xlsx", exportResultsXlsx);
+router.get("/admin/export/answers.xlsx", exportAnswersXlsx);
+router.get("/admin/exam-settings", getExamSettings);
+router.post("/admin/exam-settings", postExamSettings);
+router.post("/admin/set-timer", adminSetTimer);
+
+module.exports = router;

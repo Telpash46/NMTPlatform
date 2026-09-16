@@ -1,0 +1,198 @@
+/* Спільна верхня панель довідкових матеріалів (як у бланку НМТ) */
+
+:root {
+  --ref-toolbar-bg: #ececec;
+  --ref-toolbar-border: #d0d0d0;
+  --ref-text: #1a1a1a;
+  --ref-muted: #5c5c5c;
+  --ref-stage-bg: #4a4a4a;
+  --ref-sheet: #ffffff;
+  --ref-accent: #b10b20;
+  --ref-accent-hover: #8f0920;
+  --ref-zoom-border: #c8c8c8;
+  --ref-font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.ref-materials-page {
+  margin: 0;
+  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--ref-font);
+  color: var(--ref-text);
+  background: var(--ref-stage-bg);
+}
+
+.ref-materials-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: var(--ref-toolbar-bg);
+  border-bottom: 1px solid var(--ref-toolbar-border);
+}
+
+.ref-materials-toolbar__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ref-text);
+}
+
+.ref-materials-toolbar__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.ref-materials-zoom-label {
+  font-size: 0.95rem;
+  color: var(--ref-text);
+  margin: 0;
+}
+
+.ref-materials-zoom-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.ref-materials-zoom-btn {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--ref-text);
+  background: #fff;
+  border: 1px solid var(--ref-zoom-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ref-materials-zoom-btn:hover {
+  background: #f7f7f7;
+}
+
+.ref-materials-zoom-btn:focus-visible {
+  outline: 2px solid var(--ref-accent);
+  outline-offset: 2px;
+}
+
+.ref-materials-zoom-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ref-materials-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #fff !important;
+  text-decoration: none;
+  background: var(--ref-accent);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ref-materials-return:hover {
+  background: var(--ref-accent-hover);
+  color: #fff !important;
+}
+
+.ref-materials-return:focus-visible {
+  outline: 2px solid var(--ref-text);
+  outline-offset: 2px;
+}
+
+.ref-materials-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--ref-stage-bg);
+}
+
+.ref-materials-scaler {
+  transform-origin: top center;
+  transition: transform 0.12s ease-out;
+  width: 100%;
+  max-width: 960px;
+}
+
+.ref-materials-scaler--sheet {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 28px 40px;
+  background: var(--ref-sheet);
+  border-radius: 2px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ref-materials-scaler--sheet h1:first-child {
+  margin-top: 0;
+}
+
+.ref-materials-scaler--sheet a {
+  color: var(--ref-accent);
+}
+
+.ref-materials-stage--pdf {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: 8px 12px 12px;
+  overflow: hidden;
+}
+
+.ref-materials-stage--pdf .ref-materials-scaler {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: min(1200px, 100%);
+  width: 100%;
+  margin: 0 auto;
+  align-self: stretch;
+}
+
+.ref-materials-pdf-frame {
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Висота переглядача: вікно мінус панель (запас, якщо панель у два рядки) */
+  height: calc(100vh - 88px);
+  min-height: calc(100vh - 88px);
+  border: none;
+  background: #525252;
+}
+
+.ref-materials-error {
+  max-width: 520px;
+  margin: 48px auto;
+  padding: 24px;
+  background: #fff;
+  border-radius: 8px;
+  text-align: center;
+  color: var(--ref-muted);
+}

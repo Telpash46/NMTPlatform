@@ -1,0 +1,1259 @@
+/**
+ * Адмінка: імпорт учнів, таблиця результатів, експорт Excel.
+ */
+
+const mongoose = require("mongoose");
+const XLSX = require("xlsx");
+
+const Session = require("../models/Session");
+const User = require("../models/User");
+const {
+  normalizeSubjectSlug,
+  subjectSlugToDisplay,
+} = require("../helpers/subjectSlugs");
+const { splitFullName, generatePassword } = require("../helpers/studentImport");
+const ExamSettings = require("../models/ExamSettings");
+const { getTestingOpen, setTestingOpen } = require("../helpers/examAccess");
+const { scoreWholeTest } = require("../services/scoringService");
+const { openAnswersEquivalent } = require("../helpers/openAnswerCompare");
+const {
+  historySingleChoiceEqual,
+  historyMatchRecordsEqual,
+  historySequenceEqual,
+  historyMultiSelectEqual,
+  normalizeHistoryString,
+} = require("../helpers/historyAnswerNormalize");
+
+/** Предмети за вибором, наявні в симуляції (як у test.js ELECTIVE_CHOICES available). */
+const ALLOWED_ELECTIVE_SLUGS = new Set([
+  "biology",
+  "geography",
+  "physics",
+  "chemistry",
+  "ukr_literature",
+  "english",
+]);
+
+const MAX_SESSION_HOURS = 6;
+const MAX_SESSION_MS = MAX_SESSION_HOURS * 60 * 60 * 1000;
+
+function getSessionElapsedSeconds(session) {
+  if (!session || !session.startedAt) return 0;
+  const startTime = new Date(session.startedAt).getTime();
+  const now = Date.now();
+  return Math.floor((now - startTime) / 1000);
+}
+
+function getSessionTimeRemainingSeconds(session) {
+  if (!session || !session.startedAt) return MAX_SESSION_HOURS * 3600;
+  const elapsed = getSessionElapsedSeconds(session);
+  const maxSeconds = MAX_SESSION_HOURS * 3600;
+  return Math.max(0, maxSeconds - elapsed);
+}
+
+function isSessionTimeExpired(session) {
+  return getSessionTimeRemainingSeconds(session) <= 0;
+}
+
+function normalizeText(v) {
+  return String(v ?? "")
+    .replace(/\u00A0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function answerIsFilled(v) {
+  if (v === null || v === undefined) return false;
+  if (typeof v === "string") return v.trim() !== "";
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
+  return true;
+}
+
+function parseStoredAnswer(value) {
+  if (typeof value !== "string") return value;
+  const text = value.trim();
+  if (!text) return value;
+  if (
+    (text.startsWith("{") && text.endsWith("}")) ||
+    (text.startsWith("[") && text.endsWith("]"))
+  ) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+function isForcedIncorrectAnswer(value) {
+  return !!(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    value.__adminForcedIncorrect === true
+  );
+}
+
+function unwrapForcedIncorrectAnswer(value) {
+  return isForcedIncorrectAnswer(value) ? value.original : value;
+}
+
+function isForcedIncorrectElement(value) {
+  return !!(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    value.__adminForcedIncorrectElement === true
+  );
+}
+
+function unwrapForcedIncorrectElement(value) {
+  return isForcedIncorrectElement(value) ? value.original : value;
+}
+
+function unwrapAdminForcedValueDeep(value) {
+  const top = unwrapForcedIncorrectAnswer(value);
+  const next = unwrapForcedIncorrectElement(top);
+  if (Array.isArray(next)) {
+    return next.map((x) => unwrapAdminForcedValueDeep(x));
+  }
+  if (next && typeof next === "object") {
+    const out = {};
+    Object.entries(next).forEach(([k, v]) => {
+      out[k] = unwrapAdminForcedValueDeep(v);
+    });
+    return out;
+  }
+  return next;
+}
+
+function formatAnswerForAdmin(answer) {
+  const visibleAnswer = unwrapAdminForcedValueDeep(answer);
+  if (!answerIsFilled(visibleAnswer)) return "—";
+  if (typeof visibleAnswer === "object") {
+    if (Array.isArray(visibleAnswer)) return visibleAnswer.map((x) => String(x)).join(", ");
+    return Object.entries(visibleAnswer)
+      .map(([k, v]) => `${k} -> ${v}`)
+      .join(", ");
+  }
+  return String(visibleAnswer).trim();
+}
+
+function areMatchAnswersEqual(userAnswer, correctAnswer) {
+  if (
+    userAnswer === null ||
+    typeof userAnswer !== "object" ||
+    Array.isArray(userAnswer) ||
+    correctAnswer === null ||
+    typeof correctAnswer !== "object" ||
+    Array.isArray(correctAnswer)
+  ) {
+    return false;
+  }
+  const userKeys = Object.keys(userAnswer).sort();
+  const correctKeys = Object.keys(correctAnswer).sort();
+  if (userKeys.length !== correctKeys.length) return false;
+  for (let i = 0; i < userKeys.length; i++) {
+    if (userKeys[i] !== correctKeys[i]) return false;
+    if (normalizeText(userAnswer[userKeys[i]]) !== normalizeText(correctAnswer[userKeys[i]])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function arraysEqualOrdered(userArr, correctArr) {
+  if (!Array.isArray(userArr) || !Array.isArray(correctArr)) return false;
+  if (userArr.length !== correctArr.length) return false;
+  for (let i = 0; i < userArr.length; i++) {
+    if (String(userArr[i]) !== String(correctArr[i])) return false;
+  }
+  return true;
+}
+
+function multiSelectAnswersEqual(userAnswer, correct) {
+  if (!Array.isArray(userAnswer) || !Array.isArray(correct)) return false;
+  if (userAnswer.length !== correct.length) return false;
+  const u = [...userAnswer].map((x) => normalizeText(x)).sort();
+  const c = [...correct].map((x) => normalizeText(x)).sort();
+  return u.every((v, i) => v === c[i]);
+}
+
+function isAnswerCorrect(question, userAnswer) {
+  if (isForcedIncorrectAnswer(userAnswer)) return false;
+  if (!question || !answerIsFilled(userAnswer)) return false;
+  const t = String(question.type || "").trim();
+  const correct =
+    question.correct !== undefined && question.correct !== null
+      ? question.correct
+      : question.correctAnswer;
+
+  const hist = normalizeSubjectSlug(question.subject) === "history";
+
+  if (!t || t === "single" || t === "single_choice") {
+    if (hist) return historySingleChoiceEqual(userAnswer, correct);
+    return normalizeText(userAnswer) === normalizeText(correct);
+  }
+  if (t === "open" || t === "open_numeric" || t === "number") {
+    if (hist) {
+      return openAnswersEquivalent(normalizeHistoryString(userAnswer), normalizeHistoryString(correct));
+    }
+    return normalizeText(userAnswer) === normalizeText(correct);
+  }
+  if (t === "structured_open" || t === "match" || t === "matching" || t === "cloze_matching") {
+    if (correct !== null && typeof correct === "object" && !Array.isArray(correct)) {
+      const normalizedUser =
+        userAnswer && typeof userAnswer === "object" && !Array.isArray(userAnswer)
+          ? Object.fromEntries(
+              Object.entries(userAnswer).map(([k, v]) => [k, unwrapForcedIncorrectElement(v)])
+            )
+          : userAnswer;
+      return hist ? historyMatchRecordsEqual(normalizedUser, correct) : areMatchAnswersEqual(normalizedUser, correct);
+    }
+    if (hist) return normalizeHistoryString(userAnswer) === normalizeHistoryString(correct);
+    return normalizeText(userAnswer) === normalizeText(correct);
+  }
+  if (t === "sequence") {
+    if (hist) return historySequenceEqual(userAnswer, correct);
+    return arraysEqualOrdered(userAnswer, correct);
+  }
+  if (t === "multi_select") {
+    if (hist) return historyMultiSelectEqual(userAnswer, correct);
+    return multiSelectAnswersEqual(userAnswer, correct);
+  }
+  return false;
+}
+
+function getSessionAnswersObject(session) {
+  if (!session) return {};
+  const raw = session.answers;
+  if (raw instanceof Map) {
+    return Object.fromEntries([...raw.entries()].map(([k, v]) => [k, parseStoredAnswer(v)]));
+  }
+  if (raw && typeof raw === "object") {
+    const out = {};
+    Object.entries(raw).forEach(([k, v]) => {
+      out[k] = parseStoredAnswer(v);
+    });
+    return out;
+  }
+  return {};
+}
+
+function getSessionManualReviewObject(session) {
+  if (!session) return {};
+  const raw = session.manualReview;
+  if (raw instanceof Map) {
+    return Object.fromEntries([...raw.entries()].map(([k, v]) => [k, String(v) === "1"]));
+  }
+  if (raw && typeof raw === "object") {
+    const out = {};
+    Object.entries(raw).forEach(([k, v]) => {
+      out[k] = String(v) === "1" || v === true;
+    });
+    return out;
+  }
+  return {};
+}
+
+function buildDetailedAnswersFromSession(session) {
+  const answersMap = getSessionAnswersObject(session);
+  const reviewMap = getSessionManualReviewObject(session);
+  const questions = Array.isArray(session?.questions) ? session.questions : [];
+  return questions
+    .filter((q) => q && q.id != null)
+    .slice()
+    .sort((a, b) => Number(a.questionNumber || 0) - Number(b.questionNumber || 0))
+    .map((q) => {
+      const userRaw = answersMap[String(q.id)];
+      const hasUserAnswer = answerIsFilled(userRaw);
+      const correct = isAnswerCorrect(q, userRaw);
+      const correctRaw = q.correct !== undefined && q.correct !== null ? q.correct : q.correctAnswer;
+      const matchPairs =
+        correctRaw &&
+        typeof correctRaw === "object" &&
+        !Array.isArray(correctRaw) &&
+        userRaw &&
+        typeof userRaw === "object" &&
+        !Array.isArray(userRaw)
+          ? Object.keys(correctRaw).map((key) => {
+              const userPairRaw = userRaw[key];
+              const userPairValue = unwrapForcedIncorrectElement(userPairRaw);
+              const correctPairValue = correctRaw[key];
+              const pairCorrect =
+                !isForcedIncorrectElement(userPairRaw) &&
+                normalizeText(userPairValue) === normalizeText(correctPairValue);
+              return {
+                key: String(key),
+                userValue: formatAnswerForAdmin(userPairValue),
+                correctValue: formatAnswerForAdmin(correctPairValue),
+                correct: pairCorrect,
+              };
+            })
+          : [];
+      return {
+        questionId: String(q.id),
+        questionNumber: Number(q.questionNumber) || null,
+        subject: subjectSlugToDisplay(String(q.subject || "")) || String(q.subject || "—"),
+        question: String(q.questionText || q.question || "").trim() || "—",
+        userAnswer: formatAnswerForAdmin(userRaw),
+        correctAnswer: formatAnswerForAdmin(
+          q.correct !== undefined && q.correct !== null ? q.correct : q.correctAnswer
+        ),
+        status: hasUserAnswer ? (correct ? "правильно" : "неправильно") : "не відповів",
+        reviewed: reviewMap[String(q.id)] === true,
+        matchPairs,
+      };
+    });
+}
+
+function sumScoresForKeys(scores, keys) {
+  if (!scores || typeof scores !== "object") return 0;
+  return keys.reduce((t, k) => {
+    if (!k) return t;
+    return t + (Number(scores[k]) || 0);
+  }, 0);
+}
+
+function formatDateUk(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("uk-UA");
+}
+
+function scoreBySlug(scores, slug) {
+  if (!scores || typeof scores !== "object") return 0;
+  return Number(scores[slug] || 0);
+}
+
+function maxScoreBySlug(maxScores, slug) {
+  if (!maxScores || typeof maxScores !== "object") return 0;
+  return Number(maxScores[slug] || 0);
+}
+
+function getQuestionCorrectValue(question) {
+  if (!question || typeof question !== "object") return undefined;
+  if (question.correct !== undefined && question.correct !== null) return question.correct;
+  if (question.correctAnswer !== undefined && question.correctAnswer !== null) return question.correctAnswer;
+  return undefined;
+}
+
+function answerToStoredString(value) {
+  if (value !== null && typeof value === "object") return JSON.stringify(value);
+  if (value === undefined || value === null) return "";
+  return String(value);
+}
+
+function buildStoredIncorrectAnswerValue(currentAnswer) {
+  return {
+    __adminForcedIncorrect: true,
+    original: currentAnswer,
+  };
+}
+
+function buildStoredIncorrectPairValue(currentValue) {
+  return {
+    __adminForcedIncorrectElement: true,
+    original: currentValue,
+  };
+}
+
+function buildSubjectResultsFromScoring(sessionObj, scoring) {
+  const byQuestion = Array.isArray(scoring?.scoringBreakdown?.byQuestion)
+    ? scoring.scoringBreakdown.byQuestion
+    : [];
+  const questions = Array.isArray(sessionObj?.questions) ? sessionObj.questions : [];
+  const questionById = new Map(
+    questions
+      .filter((q) => q && q.id != null)
+      .map((q) => [String(q.id), q])
+  );
+  const subjectResults = {};
+  byQuestion.forEach((item) => {
+    const q = questionById.get(String(item.questionId || ""));
+    const subjectName =
+      subjectSlugToDisplay(String(q?.subject || "")) || String(q?.subject || "—");
+    if (!subjectResults[subjectName]) {
+      subjectResults[subjectName] = { totalAnswered: 0, correct: 0, wrong: 0, score: 0 };
+    }
+    if (item.answered) subjectResults[subjectName].totalAnswered += 1;
+    if (item.fullyCorrect) subjectResults[subjectName].correct += 1;
+    else subjectResults[subjectName].wrong += 1;
+    subjectResults[subjectName].score += Number(item.points || 0);
+  });
+  return subjectResults;
+}
+
+async function applyScoringToSession(session, updatedAnswersObj) {
+  const sessionObj = session.toObject();
+  const scoring = await scoreWholeTest(sessionObj, updatedAnswersObj);
+  const subjectResults = buildSubjectResultsFromScoring(sessionObj, scoring);
+  const questions = Array.isArray(session.questions) ? session.questions : [];
+
+  session.scores = scoring.scores;
+  session.maxScores = scoring.maxScores;
+  session.scoringBreakdown = scoring.scoringBreakdown;
+  session.subjectResults = subjectResults;
+  session.adminReport = {
+    ...(session.adminReport && typeof session.adminReport === "object" ? session.adminReport : {}),
+    sessionId: session._id.toString(),
+    userId:
+      session.userId && session.userId.toString
+        ? session.userId.toString()
+        : String(session.userId || ""),
+    startedAt: session.startedAt || null,
+    finishedAt: session.finishedAt || null,
+    subjectResults,
+    answers: buildDetailedAnswersFromSession({
+      questions,
+      answers: updatedAnswersObj,
+    }),
+  };
+}
+
+async function buildAdminRowFromSession(s) {
+  const item = s.adminReport || {};
+  const userId = item.userId ?? s.userId;
+  let user = null;
+  if (userId && mongoose.isValidObjectId(String(userId))) {
+    user = await User.findById(userId).lean();
+  }
+  const answersObj = getSessionAnswersObject(s);
+  const liveScoring = await scoreWholeTest(s, answersObj);
+  const scores = liveScoring.scores && typeof liveScoring.scores === "object" ? liveScoring.scores : {};
+  const maxScores =
+    liveScoring.maxScores && typeof liveScoring.maxScores === "object" ? liveScoring.maxScores : {};
+  const electiveSlug = normalizeSubjectSlug(user?.electiveSubject || "");
+  const block1Score = sumScoresForKeys(scores, ["ukr_language", "math"]);
+  const block1MaxScore = sumScoresForKeys(maxScores, ["ukr_language", "math"]);
+  const block2Keys = ["history"];
+  if (electiveSlug) block2Keys.push(electiveSlug);
+  const block2Score = sumScoresForKeys(scores, block2Keys);
+  const block2MaxScore = sumScoresForKeys(maxScores, block2Keys);
+
+  const totalScore = Number(liveScoring.totalScore || 0);
+  const totalMaxScore = Number(liveScoring.maxScore || 0);
+  const questions = Array.isArray(s.questions) ? s.questions : [];
+  const manualReviewMap = getSessionManualReviewObject(s);
+  const manualReviewedCount = questions.reduce((acc, q) => {
+    const qid = String(q?.id || "").trim();
+    if (!qid) return acc;
+    return acc + (manualReviewMap[qid] === true ? 1 : 0);
+  }, 0);
+  const manualReviewTotal = questions.length;
+
+  const surname = item.surname || user?.surname || "";
+  const name = item.name || user?.name || "";
+  const fullName = `${surname} ${name}`.trim() || "—";
+
+  const rawStatus = String(s.status || "").trim();
+  const status = s.annulled
+    ? rawStatus
+      ? `${rawStatus} (анульовано)`
+      : "анульовано"
+    : rawStatus || "—";
+
+  return {
+    sessionId: item.sessionId ?? s._id.toString(),
+    userId: userId != null ? String(userId) : "",
+    login: user?.login || "—",
+    fullName,
+    surname,
+    name,
+    className: item.class || user?.class || "—",
+    electiveSubject: electiveSlug ? subjectSlugToDisplay(electiveSlug) : user?.electiveSubject || "—",
+    electiveSlug,
+    variant: Number(s.variant) === 2 ? 2 : 1,
+    ukrScore: scoreBySlug(scores, "ukr_language"),
+    ukrMaxScore: maxScoreBySlug(maxScores, "ukr_language"),
+    mathScore: scoreBySlug(scores, "math"),
+    mathMaxScore: maxScoreBySlug(maxScores, "math"),
+    historyScore: scoreBySlug(scores, "history"),
+    historyMaxScore: maxScoreBySlug(maxScores, "history"),
+    electiveScore: scoreBySlug(scores, electiveSlug),
+    electiveMaxScore: maxScoreBySlug(maxScores, electiveSlug),
+    block1Score,
+    block1MaxScore,
+    block2Score,
+    block2MaxScore,
+    totalScore,
+    totalMaxScore,
+    manualReviewedCount,
+    manualReviewTotal,
+    manualReviewComplete: manualReviewTotal > 0 && manualReviewedCount >= manualReviewTotal,
+    finishedAt: item.finishedAt || s.finishedAt || null,
+    startedAt: item.startedAt || s.startedAt || null,
+    status,
+    subjectResults: item.subjectResults || s.subjectResults || {},
+    answers: Array.isArray(item.answers) ? item.answers : [],
+  };
+}
+
+/** GET /admin/results — розширені поля + сумісність зі старою таблицею */
+exports.getAdminResults = async (req, res) => {
+  try {
+    const sessions = await Session.find({
+      status: "finished",
+      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
+    })
+      .sort({ finishedAt: -1 })
+      .lean();
+
+    const results = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s)));
+
+    res.json({
+      success: true,
+      results,
+    });
+  } catch (err) {
+    console.error("[getAdminResults]", err);
+    res.status(500).json({ success: false, results: [] });
+  }
+};
+
+/** GET /admin/active-sessions — активні сесії реальному часі */
+exports.getAdminActiveSessions = async (req, res) => {
+  try {
+    const sessions = await Session.find({
+      status: "active",
+    })
+      .populate("userId", "login surname name class electiveSubject")
+      .sort({ startedAt: -1 })
+      .lean();
+
+
+    const activeSessions = sessions
+      .map((s) => {
+        const user = s.userId || {};
+        const answersMap = getSessionAnswersObject(s);
+        const questions = Array.isArray(s.questions) ? s.questions : [];
+
+        // Показывать первый неотвеченный вопрос (как у ученика)
+        const answeredQIds = Object.keys(answersMap);
+        let currentQuestion = null;
+        let currentQuestionId = null;
+        const unansweredQ = questions.find((q) => !answeredQIds.includes(String(q.id)));
+        if (unansweredQ) {
+          currentQuestionId = unansweredQ.id;
+        } else if (questions.length > 0) {
+          currentQuestionId = questions[questions.length - 1].id;
+        }
+        currentQuestion = questions.find((q) => q.id === currentQuestionId);
+        const answeredCount = answeredQIds.length;
+        const totalQuestions = questions.length;
+        const elapsedSeconds = getSessionElapsedSeconds(s);
+        const timeRemainingSeconds = getSessionTimeRemainingSeconds(s);
+        const isTimeExpired = isSessionTimeExpired(s);
+
+        return {
+          sessionId: s._id.toString(),
+          userId: s.userId?._id?.toString() || String(s.userId),
+          login: user.login || "—",
+          fullName: `${user.surname || ""} ${user.name || ""}`.trim() || "—",
+          className: user.class || "—",
+          electiveSubject: user.electiveSubject || "—",
+          status: s.status,
+          currentBlock: Number(s.currentBlock) || 1,
+          inBreak: !!s.inBreak,
+          startedAt: s.startedAt?.toISOString() || null,
+          currentQuestionNumber: currentQuestion?.questionNumber || null,
+          currentQuestionText: currentQuestion?.questionText || currentQuestion?.question || null,
+          currentQuestionType: currentQuestion?.type || null,
+          currentQuestionSubject: currentQuestion?.subject || null,
+          answeredCount,
+          totalQuestions,
+          progress: totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0,
+          elapsedSeconds,
+          timeRemainingSeconds,
+          isTimeExpired,
+          maxSessionHours: MAX_SESSION_HOURS,
+          lastAnswerTime:
+            answeredCount > 0
+              ? Object.entries(s.answers || {}).reduce((latest, [_, v]) => {
+                  // Assuming answers are timestamped; if not, this is approximate
+                  return latest;
+                }, null)
+              : null,
+        };
+      })
+      // Фільтрувати та сховати сессії які перевищили 6 годин
+      .filter((session) => !session.isTimeExpired);
+
+    res.json({
+      success: true,
+      sessions: activeSessions,
+      count: activeSessions.length,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("[getAdminActiveSessions]", err);
+    res.status(500).json({ success: false, sessions: [], count: 0 });
+  }
+};
+
+/** POST /admin/active-sessions/:sessionId/finish — достроково завершити активну сесію */
+exports.adminFinishActiveSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+
+    if (session.isFinished || session.status === "finished") {
+      return res.json({ success: true, alreadyFinished: true, sessionId });
+    }
+
+    session.isFinished = true;
+    session.status = "finished";
+    session.finishedAt = new Date();
+    session.inBreak = false;
+    await session.save();
+
+    return res.json({ success: true, sessionId });
+  } catch (err) {
+    console.error("[adminFinishActiveSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** GET /admin/results/:sessionId/details */
+exports.getAdminResultDetails = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    const session = await Session.findById(sessionId)
+      .select("questions answers manualReview adminReport")
+      .lean();
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+
+    let answers = buildDetailedAnswersFromSession(session);
+    if (answers.length === 0 && Array.isArray(session.adminReport?.answers)) {
+      answers = session.adminReport.answers;
+    }
+    return res.json({ success: true, sessionId, answers });
+  } catch (err) {
+    console.error("[getAdminResultDetails]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/results/:sessionId/grade-question — body: { questionId, mark: auto|correct|incorrect } */
+exports.postGradeQuestionForSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    const questionId = String(req.body?.questionId || "").trim();
+    const mark = String(req.body?.mark || "").trim().toLowerCase();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    if (!questionId) {
+      return res.status(400).json({ success: false, message: "Потрібен questionId" });
+    }
+    if (!["auto", "correct", "incorrect"].includes(mark)) {
+      return res.status(400).json({ success: false, message: "mark має бути auto|correct|incorrect" });
+    }
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+    if (session.annulled) {
+      return res.status(400).json({ success: false, message: "Сесію анульовано, перевірка недоступна." });
+    }
+    if (!(session.status === "finished" || session.isFinished)) {
+      return res.status(400).json({ success: false, message: "Дозволено лише для завершених сесій." });
+    }
+
+    const questions = Array.isArray(session.questions) ? session.questions : [];
+    const question = questions.find((q) => String(q?.id || "").trim() === questionId);
+    if (!question) {
+      return res.status(404).json({ success: false, message: "Питання не знайдено у цій сесії" });
+    }
+
+    const answersObj = getSessionAnswersObject(session);
+    const currentRawAnswer = answersObj[questionId];
+    let nextRawValue;
+    if (mark === "incorrect") {
+      nextRawValue = buildStoredIncorrectAnswerValue(currentRawAnswer);
+    } else {
+      const correctValue = getQuestionCorrectValue(question);
+      if (!answerIsFilled(correctValue)) {
+        return res.status(400).json({ success: false, message: "У питання немає правильного еталону." });
+      }
+      nextRawValue = correctValue;
+    }
+
+    const storedValue = answerToStoredString(nextRawValue);
+    if (session.answers instanceof Map) {
+      session.answers.set(questionId, storedValue);
+    } else {
+      session.set(`answers.${questionId}`, storedValue);
+    }
+    if (session.manualReview instanceof Map) {
+      session.manualReview.set(questionId, "1");
+    } else {
+      session.set(`manualReview.${questionId}`, "1");
+    }
+    const updatedAnswersObj = {
+      ...answersObj,
+      [questionId]: parseStoredAnswer(storedValue),
+    };
+    await applyScoringToSession(session, updatedAnswersObj);
+    await session.save();
+
+    return res.json({
+      success: true,
+      sessionId,
+      questionId,
+      mark,
+      answers: buildDetailedAnswersFromSession({
+        questions,
+        answers: updatedAnswersObj,
+      }),
+    });
+  } catch (err) {
+    console.error("[postGradeQuestionForSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/results/:sessionId/review-question — body: { questionId, reviewed } */
+exports.postSetQuestionReviewForSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    const questionId = String(req.body?.questionId || "").trim();
+    const reviewed = !!req.body?.reviewed;
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    if (!questionId) {
+      return res.status(400).json({ success: false, message: "Потрібен questionId" });
+    }
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+    const questions = Array.isArray(session.questions) ? session.questions : [];
+    const question = questions.find((q) => String(q?.id || "").trim() === questionId);
+    if (!question) {
+      return res.status(404).json({ success: false, message: "Питання не знайдено у цій сесії" });
+    }
+    if (session.manualReview instanceof Map) {
+      session.manualReview.set(questionId, reviewed ? "1" : "0");
+    } else {
+      session.set(`manualReview.${questionId}`, reviewed ? "1" : "0");
+    }
+    // Keep totals in sync after each manual action so admin table updates immediately.
+    const answersObj = getSessionAnswersObject(session);
+    await applyScoringToSession(session, answersObj);
+    await session.save();
+    return res.json({
+      success: true,
+      sessionId,
+      questionId,
+      reviewed,
+      answers: buildDetailedAnswersFromSession(session),
+    });
+  } catch (err) {
+    console.error("[postSetQuestionReviewForSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/results/:sessionId/grade-question-pair — body: { questionId, pairKey, mark: correct|incorrect } */
+exports.postGradeQuestionPairForSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    const questionId = String(req.body?.questionId || "").trim();
+    const pairKey = String(req.body?.pairKey || "").trim();
+    const mark = String(req.body?.mark || "").trim().toLowerCase();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    if (!questionId || !pairKey) {
+      return res.status(400).json({ success: false, message: "Потрібні questionId і pairKey" });
+    }
+    if (!["correct", "incorrect"].includes(mark)) {
+      return res.status(400).json({ success: false, message: "mark має бути correct|incorrect" });
+    }
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+    if (session.annulled) {
+      return res.status(400).json({ success: false, message: "Сесію анульовано, перевірка недоступна." });
+    }
+    if (!(session.status === "finished" || session.isFinished)) {
+      return res.status(400).json({ success: false, message: "Дозволено лише для завершених сесій." });
+    }
+
+    const questions = Array.isArray(session.questions) ? session.questions : [];
+    const question = questions.find((q) => String(q?.id || "").trim() === questionId);
+    if (!question) {
+      return res.status(404).json({ success: false, message: "Питання не знайдено у цій сесії" });
+    }
+    const correctValue = getQuestionCorrectValue(question);
+    if (!correctValue || typeof correctValue !== "object" || Array.isArray(correctValue)) {
+      return res.status(400).json({ success: false, message: "Питання не підтримує перевірку по елементах." });
+    }
+    if (!(pairKey in correctValue)) {
+      return res.status(404).json({ success: false, message: "Елемент pairKey не знайдено в еталоні питання." });
+    }
+
+    const answersObj = getSessionAnswersObject(session);
+    const current = answersObj[questionId];
+    if (!current || typeof current !== "object" || Array.isArray(current)) {
+      return res.status(400).json({ success: false, message: "У відповіді учня немає структури для pair-редагування." });
+    }
+    const nextPairValue =
+      mark === "correct"
+        ? correctValue[pairKey]
+        : buildStoredIncorrectPairValue(current[pairKey]);
+    const nextAnswerObj = {
+      ...current,
+      [pairKey]: nextPairValue,
+    };
+    const storedValue = answerToStoredString(nextAnswerObj);
+    if (session.answers instanceof Map) {
+      session.answers.set(questionId, storedValue);
+    } else {
+      session.set(`answers.${questionId}`, storedValue);
+    }
+    if (session.manualReview instanceof Map) {
+      session.manualReview.set(questionId, "1");
+    } else {
+      session.set(`manualReview.${questionId}`, "1");
+    }
+
+    const updatedAnswersObj = {
+      ...answersObj,
+      [questionId]: nextAnswerObj,
+    };
+    await applyScoringToSession(session, updatedAnswersObj);
+    await session.save();
+
+    return res.json({
+      success: true,
+      sessionId,
+      questionId,
+      pairKey,
+      mark,
+      answers: buildDetailedAnswersFromSession({
+        questions,
+        answers: updatedAnswersObj,
+        manualReview: session.manualReview,
+      }),
+    });
+  } catch (err) {
+    console.error("[postGradeQuestionPairForSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** DELETE /admin/results/:sessionId */
+exports.deleteAdminResult = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    const deleted = await Session.findByIdAndDelete(sessionId).lean();
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    }
+    return res.json({ success: true, sessionId });
+  } catch (err) {
+    console.error("[deleteAdminResult]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/results/mark-question-correct — body: { questionId } */
+exports.postMarkQuestionCorrectForAll = async (req, res) => {
+  try {
+    const questionId = String(req.body?.questionId || "").trim();
+    if (!questionId) {
+      return res.status(400).json({ success: false, message: "Потрібен questionId" });
+    }
+
+    const sessions = await Session.find({
+      annulled: { $ne: true },
+      $or: [{ status: "finished" }, { isFinished: true }],
+    });
+
+    if (!sessions.length) {
+      return res.json({ success: true, questionId, affected: 0, changed: 0 });
+    }
+
+    let changed = 0;
+    let affected = 0;
+    for (const session of sessions) {
+      const questions = Array.isArray(session.questions) ? session.questions : [];
+      const question = questions.find((q) => String(q?.id || "").trim() === questionId);
+      if (!question) continue;
+      affected += 1;
+      const correctValue = getQuestionCorrectValue(question);
+      if (!answerIsFilled(correctValue)) continue;
+
+      const answersObj = getSessionAnswersObject(session);
+      const currentUserAnswer = answersObj[questionId];
+      const stored = answerToStoredString(correctValue);
+      const previousStored = answerToStoredString(currentUserAnswer);
+
+      if (session.answers instanceof Map) {
+        session.answers.set(questionId, stored);
+      } else {
+        session.set(`answers.${questionId}`, stored);
+      }
+
+      const updatedAnswersObj = {
+        ...answersObj,
+        [questionId]: parseStoredAnswer(stored),
+      };
+      await applyScoringToSession(session, updatedAnswersObj);
+      await session.save();
+      if (String(previousStored) !== String(stored)) changed += 1;
+    }
+
+    return res.json({
+      success: true,
+      questionId,
+      affected,
+      changed,
+    });
+  } catch (err) {
+    console.error("[postMarkQuestionCorrectForAll]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/results/recalculate-finished — масовий перерахунок завершених сесій */
+exports.postRecalculateFinishedResults = async (_req, res) => {
+  try {
+    const sessions = await Session.find({
+      $or: [{ status: "finished" }, { isFinished: true }],
+      annulled: { $ne: true },
+    });
+    if (!sessions.length) {
+      return res.json({ success: true, total: 0, updated: 0 });
+    }
+
+    let updated = 0;
+    for (const session of sessions) {
+      const answersObj = getSessionAnswersObject(session);
+      await applyScoringToSession(session, answersObj);
+      await session.save();
+      updated += 1;
+    }
+
+    return res.json({ success: true, total: sessions.length, updated });
+  } catch (err) {
+    console.error("[postRecalculateFinishedResults]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** POST /admin/students/import — body: { students: [{ fullName, className, electiveSubject, login?, password? }] } */
+exports.postImportStudents = async (req, res) => {
+  try {
+    const list = req.body && Array.isArray(req.body.students) ? req.body.students : null;
+    if (!list || list.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Очікується JSON: { students: [...] }",
+      });
+    }
+
+    const created = [];
+    let seq = (await User.countDocuments()) + 1;
+
+    for (const row of list) {
+      const fullName = String(row.fullName || "").trim();
+      const className = String(row.className || row.class || "").trim();
+      const elecRaw = row.electiveSubject;
+      const electiveSlug = normalizeSubjectSlug(elecRaw);
+
+      if (!fullName || !className) {
+        created.push({
+          error: "Пропуск: потрібні fullName та className",
+          fullName,
+        });
+        continue;
+      }
+      if (!electiveSlug || !ALLOWED_ELECTIVE_SLUGS.has(electiveSlug)) {
+        created.push({
+          error: `Невідомий предмет за вибором: ${elecRaw}`,
+          fullName,
+        });
+        continue;
+      }
+
+      const { surname, name } = splitFullName(fullName);
+      let login = row.login != null ? String(row.login).trim().toLowerCase() : "";
+      let password = row.password != null ? String(row.password) : "";
+
+      if (!login) {
+        let candidate;
+        do {
+          candidate = `u${String(seq).padStart(5, "0")}`;
+          seq += 1;
+        } while (await User.findOne({ login: candidate }).lean());
+        login = candidate;
+      } else if (await User.findOne({ login }).lean()) {
+        created.push({ error: `Логін зайнято: ${login}`, fullName });
+        continue;
+      }
+
+      if (!password) {
+        password = generatePassword(10);
+      }
+
+      await User.create({
+        name: name || "—",
+        surname: surname || "—",
+        class: className,
+        login,
+        password,
+        electiveSubject: electiveSlug,
+        isActive: true,
+      });
+
+      created.push({
+        fullName,
+        className,
+        electiveSubject: electiveSlug,
+        login,
+        password,
+      });
+    }
+
+    res.json({ success: true, created });
+  } catch (err) {
+    console.error("[postImportStudents]", err);
+    res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/** GET /admin/students — список створених учнів (логін/пароль для адмінки) */
+exports.getAdminStudents = async (_req, res) => {
+  try {
+    const users = await User.find({
+      isActive: { $ne: false },
+      $or: [{ role: { $exists: false } }, { role: "student" }],
+    })
+      .sort({ createdAt: -1, surname: 1, name: 1 })
+      .lean();
+
+    const rows = users.map((u) => ({
+      id: String(u._id),
+      fullName: `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—",
+      className: u.class || "—",
+      electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
+      login: u.login || "—",
+      password: u.password || "—",
+      createdAt: u.createdAt || null,
+    }));
+
+    res.json({ success: true, students: rows });
+  } catch (err) {
+    console.error("[getAdminStudents]", err);
+    res.status(500).json({ success: false, students: [] });
+  }
+};
+
+/** GET /admin/export/results.xlsx */
+exports.exportResultsXlsx = async (req, res) => {
+  try {
+    const sessions = await Session.find({
+      status: "finished",
+      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
+    })
+      .sort({ finishedAt: -1 })
+      .lean();
+
+    const rows = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s)));
+
+    const exportRows = rows.map((r) => ({
+      "ПІБ": r.fullName,
+      "Клас": r.className,
+      "Логін": r.login,
+      "Варіант": r.variant,
+      "Предмет за вибором": r.electiveSubject,
+      "Українська мова": r.ukrScore,
+      "Математика": r.mathScore,
+      "Історія України": r.historyScore,
+      "За вибором (бали)": r.electiveScore,
+      "Усього": r.totalScore,
+      "Завершено": formatDateUk(r.finishedAt),
+      "Статус": r.status,
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    XLSX.utils.book_append_sheet(wb, ws, "Результати");
+    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer" });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader("Content-Disposition", 'attachment; filename="nmt-results.xlsx"');
+    res.send(buffer);
+  } catch (err) {
+    console.error("[exportResultsXlsx]", err);
+    res.status(500).json({ success: false });
+  }
+};
+
+/** GET /admin/export/answers.xlsx */
+exports.exportAnswersXlsx = async (_req, res) => {
+  try {
+    const sessions = await Session.find({
+      status: "finished",
+      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
+    })
+      .sort({ finishedAt: -1 })
+      .lean();
+
+    const userIds = [
+      ...new Set(
+        sessions
+          .map((s) => (s.userId && s.userId.toString ? s.userId.toString() : String(s.userId || "")))
+          .filter(Boolean)
+      ),
+    ];
+    const users = await User.find({ _id: { $in: userIds } }).select("surname").lean();
+    const surnameByUserId = new Map(users.map((u) => [String(u._id), String(u.surname || "").trim()]));
+
+    const exportRows = [];
+    for (const session of sessions) {
+      const answersObj = getSessionAnswersObject(session);
+      const detailedAnswers = buildDetailedAnswersFromSession(session);
+      const liveScoring = await scoreWholeTest(session, answersObj);
+      const byQuestion = Array.isArray(liveScoring?.scoringBreakdown?.byQuestion)
+        ? liveScoring.scoringBreakdown.byQuestion
+        : [];
+      const pointsByQuestionId = new Map(
+        byQuestion.map((item) => [String(item.questionId || ""), Number(item.points || 0)])
+      );
+
+      const userId =
+        session.userId && session.userId.toString
+          ? session.userId.toString()
+          : String(session.userId || "");
+      const surname = surnameByUserId.get(userId) || "—";
+      const variant = Number(session.variant) === 2 ? 2 : 1;
+
+      detailedAnswers.forEach((answerRow) => {
+        const questionId = String(answerRow.questionId || "");
+        exportRows.push({
+          "Прізвище": surname || "—",
+          "Предмет": answerRow.subject || "—",
+          "Варіант": variant,
+          "Питання": answerRow.question || "—",
+          "Відповідь учня": answerRow.userAnswer || "—",
+          "Правильна відповідь": answerRow.correctAnswer || "—",
+          "К-ть зарахованих балів": pointsByQuestionId.get(questionId) || 0,
+        });
+      });
+    }
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    XLSX.utils.book_append_sheet(wb, ws, "Відповіді");
+    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer" });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader("Content-Disposition", 'attachment; filename="nmt-answers.xlsx"');
+    res.send(buffer);
+  } catch (err) {
+    console.error("[exportAnswersXlsx]", err);
+    res.status(500).json({ success: false });
+  }
+};
+
+/** GET /admin/exam-settings — стан «тестування відкрито» */
+exports.getExamSettings = async (_req, res) => {
+  try {
+    let doc = await ExamSettings.findById("singleton").lean();
+    if (!doc) {
+      await ExamSettings.create({ _id: "singleton", testingOpen: false });
+      doc = { testingOpen: false };
+    }
+    res.json({ success: true, testingOpen: !!doc.testingOpen });
+  } catch (err) {
+    console.error("[getExamSettings]", err);
+    res.status(500).json({ success: false, testingOpen: false });
+  }
+};
+
+/** POST /admin/exam-settings — body: { open: boolean } */
+exports.postExamSettings = async (req, res) => {
+  try {
+    const open = !!(req.body && req.body.open);
+    await setTestingOpen(open);
+    res.json({ success: true, testingOpen: open });
+  } catch (err) {
+    console.error("[postExamSettings]", err);
+    res.status(500).json({ success: false });
+  }
+};
+
+/** GET /exam-status — публічно для форми входу */
+exports.getExamStatusPublic = async (_req, res) => {
+  try {
+    const testingOpen = await getTestingOpen();
+    res.json({ testingOpen });
+  } catch (err) {
+    console.error("[getExamStatusPublic]", err);
+    res.status(500).json({ testingOpen: false });
+  }
+};
+
+// POST /admin/set-timer — массовое изменение времени у всех активных сессий
+exports.adminSetTimer = async (req, res) => {
+  try {
+    let { seconds } = req.body;
+    seconds = Math.max(0, Number(seconds) || 0);
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      return res.status(400).json({ success: false, message: "Некорректное значение секунд" });
+    }
+    // Найти все активные сессии
+    const sessions = await Session.find({ status: "active", isFinished: { $ne: true }, annulled: { $ne: true } });
+    let updated = 0;
+    const timerUpdatedAt = new Date();
+    for (const session of sessions) {
+      // Определить, какой блок сейчас активен
+      if (Number(session.currentBlock) === 1) {
+        // Сдвигаем block1EndsAt относительно текущего времени
+        session.block1EndsAt = new Date(Date.now() + seconds * 1000);
+      } else if (Number(session.currentBlock) === 2) {
+        session.block2EndsAt = new Date(Date.now() + seconds * 1000);
+      }
+      session.timerUpdatedAt = timerUpdatedAt;
+      await session.save();
+      updated++;
+    }
+    res.json({ success: true, updated });
+  } catch (err) {
+    console.error("[adminSetTimer]", err);
+    res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};

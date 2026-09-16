@@ -1,0 +1,1329 @@
+const statusText = document.getElementById("statusText");
+const resultsBody = document.getElementById("resultsBody");
+const importFile = document.getElementById("importFile");
+const importSubmitBtn = document.getElementById("importSubmitBtn");
+const importStatus = document.getElementById("importStatus");
+const importPreview = document.getElementById("importPreview");
+const importPreviewWrap = document.getElementById("importPreviewWrap");
+const importResultWrap = document.getElementById("importResultWrap");
+const importResultBody = document.getElementById("importResultBody");
+const exportXlsxBtn = document.getElementById("exportXlsxBtn");
+const exportImportedAccountsXlsxBtn = document.getElementById("exportImportedAccountsXlsxBtn");
+const studentsStatus = document.getElementById("studentsStatus");
+const studentsBody = document.getElementById("studentsBody");
+const exportAllAccountsXlsxBtn = document.getElementById("exportAllAccountsXlsxBtn");
+const resultsViewNewBtn = document.getElementById("resultsViewNewBtn");
+const resultsViewOldBtn = document.getElementById("resultsViewOldBtn");
+const resultsSummary = document.getElementById("resultsSummary");
+const resultsTable = document.getElementById("resultsTable");
+const resultsHead = document.getElementById("resultsHead");
+const resultsSearchInput = document.getElementById("resultsSearchInput");
+const questionFixInput = document.getElementById("questionFixInput");
+const questionFixApplyBtn = document.getElementById("questionFixApplyBtn");
+const recalculateFinishedBtn = document.getElementById("recalculateFinishedBtn");
+const questionFixStatus = document.getElementById("questionFixStatus");
+const activeSessionsStatus = document.getElementById("activeSessionsStatus");
+const activeSessionsBody = document.getElementById("activeSessionsBody");
+const refreshActiveSessionsBtn = document.getElementById("refreshActiveSessions");
+const autoRefreshCheckbox = document.getElementById("autoRefreshCheckbox");
+
+let pendingImportRows = [];
+let lastImportedAccounts = [];
+let allStudents = [];
+const sessionDetailsCache = new Map();
+const manualCheckModeBySession = new Map();
+const detailsFilterBySession = new Map();
+const detailsSubjectFocusBySession = new Map();
+const expandedDetailsSessionIds = new Set();
+let resultsViewMode = "new";
+let allResults = [];
+let resultsSearchQuery = "";
+let activeSessions = [];
+let activeSessionsRefreshInterval = null;
+
+function normalizeHeaderKey(k) {
+  return String(k || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+}
+
+/** Рядок з Excel/об'єкта → { fullName, className, electiveSubject, login?, password? } */
+function normalizeStudentRow(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  Object.keys(raw).forEach((k) => {
+    const nk = normalizeHeaderKey(k);
+    const v = raw[k];
+    if (nk === "fullname") out.fullName = v;
+    else if (nk === "classname") out.className = v;
+    else if (nk === "electivesubject") out.electiveSubject = v;
+    else if (nk === "login") out.login = v;
+    else if (nk === "password") out.password = v;
+  });
+  return out;
+}
+
+function parseFileToRows(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const name = (file.name || "").toLowerCase();
+    reader.onload = (e) => {
+      try {
+        const data = e.target.result;
+        if (name.endsWith(".csv") || name.endsWith(".txt")) {
+          const wb = window.XLSX.read(String(data), { type: "string" });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
+          resolve(rows.map(normalizeStudentRow));
+        } else {
+          const wb = window.XLSX.read(data, { type: "array" });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
+          resolve(rows.map(normalizeStudentRow));
+        }
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.onerror = () => reject(new Error("Не вдалося прочитати файл"));
+    if (name.endsWith(".csv") || name.endsWith(".txt")) {
+      reader.readAsText(file, "UTF-8");
+    } else {
+      reader.readAsArrayBuffer(file);
+    }
+  });
+}
+
+function exportRowsToXlsx(rows, fileName, sheetName) {
+  if (typeof window.XLSX === "undefined") {
+    throw new Error("Не завантажилася бібліотека Excel.");
+  }
+  const wb = window.XLSX.utils.book_new();
+  const ws = window.XLSX.utils.json_to_sheet(rows);
+  window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  window.XLSX.writeFile(wb, fileName);
+}
+
+if (importFile) {
+  importFile.addEventListener("change", async () => {
+    importStatus.textContent = "";
+    importPreviewWrap.classList.add("hidden");
+    importResultWrap.classList.add("hidden");
+    pendingImportRows = [];
+    lastImportedAccounts = [];
+    if (exportImportedAccountsXlsxBtn) exportImportedAccountsXlsxBtn.disabled = true;
+    importSubmitBtn.disabled = true;
+
+    const f = importFile.files && importFile.files[0];
+    if (!f) return;
+
+    if (typeof window.XLSX === "undefined") {
+      importStatus.textContent = "Помилка: не завантажилася бібліотека Excel. Перевірте інтернет.";
+      return;
+    }
+
+    try {
+      pendingImportRows = await parseFileToRows(f);
+      importPreview.textContent = JSON.stringify(pendingImportRows.slice(0, 30), null, 2);
+      if (pendingImportRows.length > 30) {
+        importPreview.textContent += `\n… і ще ${pendingImportRows.length - 30} рядків`;
+      }
+      importPreviewWrap.classList.remove("hidden");
+      importSubmitBtn.disabled = pendingImportRows.length === 0;
+      importStatus.textContent = `Розпізнано рядків: ${pendingImportRows.length}`;
+    } catch (err) {
+      console.error(err);
+      importStatus.textContent = "Не вдалося розпізнати файл. Перевірте формат (колонки fullName, className, electiveSubject).";
+    }
+  });
+}
+
+if (importSubmitBtn) {
+  importSubmitBtn.addEventListener("click", async () => {
+    if (!pendingImportRows.length) return;
+    importSubmitBtn.disabled = true;
+    importStatus.textContent = "Імпорт…";
+    try {
+      const res = await fetch("/admin/students/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ students: pendingImportRows }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || "Помилка імпорту");
+      }
+      importStatus.textContent = `Імпорт завершено. Записів: ${data.created ? data.created.length : 0}`;
+      importResultBody.innerHTML = "";
+      lastImportedAccounts = Array.isArray(data.created) ? data.created : [];
+      if (exportImportedAccountsXlsxBtn) {
+        exportImportedAccountsXlsxBtn.disabled = lastImportedAccounts.length === 0;
+      }
+      lastImportedAccounts.forEach((row) => {
+        const tr = document.createElement("tr");
+        if (row.error) {
+          tr.innerHTML = `<td colspan="6">${escapeCell(row.error)}${row.fullName ? " (" + escapeCell(row.fullName) + ")" : ""}</td>`;
+        } else {
+          tr.innerHTML = `
+            <td>${escapeCell(row.fullName)}</td>
+            <td>${escapeCell(row.className)}</td>
+            <td>${escapeCell(row.electiveSubject)}</td>
+            <td>${escapeCell(row.login)}</td>
+            <td><strong>${escapeCell(row.password)}</strong></td>
+            <td>—</td>`;
+        }
+        importResultBody.appendChild(tr);
+      });
+      importResultWrap.classList.remove("hidden");
+      loadAdminStudents();
+    } catch (err) {
+      console.error(err);
+      importStatus.textContent = err.message || "Помилка імпорту";
+    } finally {
+      importSubmitBtn.disabled = false;
+    }
+  });
+}
+
+function escapeCell(s) {
+  const d = document.createElement("div");
+  d.textContent = s == null ? "" : String(s);
+  return d.innerHTML;
+}
+
+const FIXED_SUBJECTS = ["Українська мова", "Математика", "Історія України"];
+
+function safeScore(subjectResults, subjectName) {
+  if (!subjectResults || typeof subjectResults !== "object") return 0;
+  const subjectData = subjectResults[subjectName];
+  return Number(subjectData?.score || 0);
+}
+
+function scoreForOptionalSubject(subjectResults) {
+  if (!subjectResults || typeof subjectResults !== "object") return 0;
+  return Object.entries(subjectResults).reduce((sum, [subject, stats]) => {
+    if (FIXED_SUBJECTS.includes(subject)) return sum;
+    return sum + Number(stats?.score || 0);
+  }, 0);
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("uk-UA");
+}
+
+function formatScoreFraction(scoreValue, maxValue) {
+  const score = Number(scoreValue) || 0;
+  const max = Number(maxValue) || 0;
+  if (max > 0) return `${score} / ${max}`;
+  return String(score);
+}
+
+function createDetailsCellButton(index) {
+  const button = document.createElement("button");
+  button.textContent = "Детальніше";
+  button.dataset.index = String(index);
+  button.className = "details-btn";
+  return button;
+}
+
+function createDetailsRow(report, index) {
+  const detailsRow = document.createElement("tr");
+  detailsRow.className = "details-row";
+  detailsRow.id = `details-${index}`;
+  detailsRow.dataset.sessionId = String(report?.sessionId || "");
+  detailsRow.style.display = "none";
+
+  const cell = document.createElement("td");
+  cell.colSpan = 14;
+
+  cell.innerHTML = `<div class="hint">Натисніть "Детальніше", щоб завантажити звіт по відповідях.</div>`;
+
+  detailsRow.appendChild(cell);
+  return detailsRow;
+}
+
+function answerStatusBadge(status) {
+  const s = String(status || "").trim().toLowerCase();
+  if (s.includes("анульовано")) return `<span class="status-annulled">⛔ анульовано</span>`;
+  if (s === "правильно") return `<span class="status-ok">✔ правильно</span>`;
+  if (s === "не відповів") return `<span>— не відповів</span>`;
+  return `<span class="status-bad">✖ неправильно</span>`;
+}
+
+function isStatusCorrect(status) {
+  return String(status || "").trim().toLowerCase() === "правильно";
+}
+
+function isStatusEmpty(status) {
+  return String(status || "").trim().toLowerCase() === "не відповів";
+}
+
+function isManuallyReviewed(item) {
+  return !!(item && item.reviewed === true);
+}
+
+function escapeAttr(value) {
+  return escapeCell(value).replace(/"/g, "&quot;");
+}
+
+function sessionStatusBadge(status) {
+  const raw = String(status || "").trim();
+  const s = raw.toLowerCase();
+  if (s.includes("анульовано")) return `<span class="status-annulled">⛔ ${escapeCell(raw)}</span>`;
+  if (s === "finished") return `<span class="status-finished">finished</span>`;
+  if (!raw) return "—";
+  return escapeCell(raw);
+}
+
+function isAnnulledStatus(status) {
+  return String(status || "").toLowerCase().includes("анульовано");
+}
+
+function renderResultsSummary(results) {
+  if (!resultsSummary) return;
+  if (!Array.isArray(results) || results.length === 0) {
+    resultsSummary.innerHTML = "";
+    return;
+  }
+  const total = results.length;
+  const annulled = results.filter((r) => isAnnulledStatus(r.status)).length;
+  const finished = total - annulled;
+  resultsSummary.innerHTML = `
+    <div class="results-summary-item">Усього: ${escapeCell(String(total))}</div>
+    <div class="results-summary-item">Завершені: ${escapeCell(String(finished))}</div>
+    <div class="results-summary-item">Анульовані: ${escapeCell(String(annulled))}</div>
+  `;
+}
+
+function renderDetailsContent(containerCell, sessionId, answers) {
+  const rows = Array.isArray(answers) ? answers : [];
+  if (rows.length === 0) {
+    containerCell.innerHTML = `<div class="hint">Немає деталізації відповідей.</div>`;
+    return;
+  }
+  const sid = String(sessionId || "").trim();
+  const manualMode = manualCheckModeBySession.get(sid) === true;
+  const onlyNeedsCheck = detailsFilterBySession.get(sid) === true;
+  const allSubjects = [...new Set(rows.map((x) => String(x.subject || "—")).filter((x) => x.trim()))].sort((a, b) =>
+    a.localeCompare(b, "uk-UA")
+  );
+  let subjectFocus = String(detailsSubjectFocusBySession.get(sid) || "").trim();
+  if (subjectFocus && !allSubjects.includes(subjectFocus)) {
+    subjectFocus = "";
+    detailsSubjectFocusBySession.delete(sid);
+  }
+  const totalCount = rows.length;
+  const correctCount = rows.filter((x) => isStatusCorrect(x.status)).length;
+  const emptyCount = rows.filter((x) => isStatusEmpty(x.status)).length;
+  const wrongCount = totalCount - correctCount - emptyCount;
+  const reviewedCount = rows.filter((x) => isManuallyReviewed(x)).length;
+  const visibleRows = onlyNeedsCheck ? rows.filter((x) => !isStatusCorrect(x.status)) : rows;
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "manual-review-toolbar";
+  toolbar.innerHTML = `
+    <label class="manual-review-label">
+      <input type="checkbox" class="manual-mode-toggle" ${manualMode ? "checked" : ""} />
+      <span>Ручна перевірка</span>
+    </label>
+    <label class="manual-review-label" style="font-weight:600;">
+      <input type="checkbox" class="manual-filter-toggle" ${onlyNeedsCheck ? "checked" : ""} />
+      <span>Лише помилки/пропуски</span>
+    </label>
+    <label class="manual-review-label subject-focus-wrap" style="font-weight:600;">
+      <span>Предмет:</span>
+      <select class="manual-subject-focus" ${manualMode ? "" : "disabled"}>
+        <option value="">Усі предмети</option>
+        ${allSubjects
+          .map(
+            (subject) =>
+              `<option value="${escapeCell(subject)}" ${
+                subjectFocus === subject ? "selected" : ""
+              }>${escapeCell(subject)}</option>`
+          )
+          .join("")}
+      </select>
+    </label>
+    <button type="button" class="btn-admin secondary details-fill-missing-btn">Заповнити пропуски (+)</button>
+    <div class="results-summary">
+      <div class="results-summary-item">Всього: ${escapeCell(String(totalCount))}</div>
+      <div class="results-summary-item">✔ ${escapeCell(String(correctCount))}</div>
+      <div class="results-summary-item">✖ ${escapeCell(String(wrongCount))}</div>
+      <div class="results-summary-item">— ${escapeCell(String(emptyCount))}</div>
+      <div class="results-summary-item">Перевірено вручну: ${escapeCell(String(reviewedCount))}</div>
+    </div>
+    <span class="hint">"+" виставляє правильну відповідь; у ручному режимі доступно "✓/✕".</span>
+  `;
+
+  const wrap = document.createElement("div");
+  wrap.className = "admin-table-wrap";
+  const tbl = document.createElement("table");
+  tbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>№</th>
+        <th>Предмет</th>
+        <th>Питання</th>
+        <th>Відповідь учня</th>
+        <th>Правильна</th>
+        <th>Статус</th>
+        <th>Ручна відмітка</th>
+        <th>Перевірка</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  `;
+  const body = tbl.querySelector("tbody");
+  visibleRows.forEach((item) => {
+    const tr = document.createElement("tr");
+    if (isManuallyReviewed(item)) tr.classList.add("details-reviewed");
+    if (subjectFocus) {
+      if (String(item.subject || "").trim() === subjectFocus) tr.classList.add("details-subject-focused");
+      else tr.classList.add("details-subject-muted");
+    }
+    if (isStatusCorrect(item.status)) tr.classList.add("details-status-correct");
+    else if (isStatusEmpty(item.status)) tr.classList.add("details-status-empty");
+    else tr.classList.add("details-status-wrong");
+    const qid = String(item.questionId || "");
+    const isCorrect = isStatusCorrect(item.status);
+    const quickButton = manualMode
+      ? ""
+      : `<button type="button" class="grade-btn ${
+          isCorrect ? "grade-btn-minus active" : "grade-btn-plus"
+        }" data-session-id="${escapeCell(sid)}" data-question-id="${escapeCell(
+          qid
+        )}" data-mark="${isCorrect ? "incorrect" : "auto"}" title="${
+          isCorrect ? "Зняти зарахування (позначити як неправильно)" : "Поставити правильну відповідь"
+        }">${isCorrect ? "−" : "+"}</button>`;
+    const controls = `
+      <div class="grade-actions">
+        ${quickButton}
+        <button type="button" class="grade-btn ${
+          isManuallyReviewed(item) ? "grade-btn-reviewed active" : "grade-btn-reviewed"
+        }" data-session-id="${escapeCell(sid)}" data-question-id="${escapeCell(
+      qid
+    )}" data-toggle-reviewed="1" title="${
+      isManuallyReviewed(item) ? "Зняти відмітку ручної перевірки" : "Позначити як перевірено вручну"
+    }">${isManuallyReviewed(item) ? "Перевірено" : "Відмітити"}</button>
+        ${manualMode
+          ? `<button type="button" class="grade-btn grade-btn-ok" data-session-id="${escapeCell(
+              sid
+            )}" data-question-id="${escapeCell(
+              qid
+            )}" data-mark="correct" title="Позначити як правильно">✓</button>
+        <button type="button" class="grade-btn grade-btn-bad" data-session-id="${escapeCell(
+          sid
+        )}" data-question-id="${escapeCell(
+              qid
+            )}" data-mark="incorrect" title="Позначити як неправильно">✕</button>`
+          : ""}
+      </div>
+    `;
+    const pairRows = Array.isArray(item.matchPairs) ? item.matchPairs : [];
+    const pairControls =
+      manualMode && pairRows.length
+        ? `<div class="pair-review-wrap">
+            <div class="pair-review-title">Matching по елементах:</div>
+            ${pairRows
+              .map(
+                (pair) => `<div class="pair-review-row">
+                  <span class="pair-review-key">${escapeCell(pair.key || "—")}</span>
+                  <span class="pair-review-user">${escapeCell(pair.userValue || "—")}</span>
+                  <span class="pair-review-correct">еталон: ${escapeCell(pair.correctValue || "—")}</span>
+                  <button type="button" class="grade-btn grade-btn-ok ${
+                    pair.correct ? "active" : ""
+                  }" data-session-id="${escapeAttr(sid)}" data-question-id="${escapeAttr(
+                    qid
+                  )}" data-pair-key="${escapeAttr(pair.key || "")}" data-pair-mark="correct" title="Елемент правильний">✓</button>
+                  <button type="button" class="grade-btn grade-btn-bad ${
+                    !pair.correct ? "active" : ""
+                  }" data-session-id="${escapeAttr(sid)}" data-question-id="${escapeAttr(
+                    qid
+                  )}" data-pair-key="${escapeAttr(pair.key || "")}" data-pair-mark="incorrect" title="Елемент неправильний">✕</button>
+                </div>`
+              )
+              .join("")}
+          </div>`
+        : "";
+    tr.innerHTML = `
+      <td>${escapeCell(item.questionNumber != null ? String(item.questionNumber) : "—")}</td>
+      <td>${escapeCell(item.subject || "—")}</td>
+      <td>${escapeCell(item.question || "—")}</td>
+      <td>${escapeCell(item.userAnswer || "—")}</td>
+      <td>${escapeCell(item.correctAnswer || "—")}</td>
+      <td>${answerStatusBadge(item.status)}</td>
+      <td>${isManuallyReviewed(item) ? '<span class="status-ok">✔ перевірено</span>' : "—"}</td>
+      <td>${controls}${pairControls}</td>
+    `;
+    body.appendChild(tr);
+  });
+  wrap.appendChild(tbl);
+  containerCell.innerHTML = "";
+  containerCell.appendChild(toolbar);
+  containerCell.appendChild(wrap);
+
+  const toggle = containerCell.querySelector(".manual-mode-toggle");
+  if (toggle) {
+    toggle.addEventListener("change", () => {
+      manualCheckModeBySession.set(sid, !!toggle.checked);
+      const cached = sessionDetailsCache.get(sid) || rows;
+      renderDetailsContent(containerCell, sid, cached);
+    });
+  }
+  const filterToggle = containerCell.querySelector(".manual-filter-toggle");
+  if (filterToggle) {
+    filterToggle.addEventListener("change", () => {
+      detailsFilterBySession.set(sid, !!filterToggle.checked);
+      const cached = sessionDetailsCache.get(sid) || rows;
+      renderDetailsContent(containerCell, sid, cached);
+    });
+  }
+  const subjectFocusSelect = containerCell.querySelector(".manual-subject-focus");
+  if (subjectFocusSelect) {
+    subjectFocusSelect.addEventListener("change", () => {
+      const nextSubject = String(subjectFocusSelect.value || "").trim();
+      if (nextSubject) detailsSubjectFocusBySession.set(sid, nextSubject);
+      else detailsSubjectFocusBySession.delete(sid);
+      const cached = sessionDetailsCache.get(sid) || rows;
+      renderDetailsContent(containerCell, sid, cached);
+    });
+  }
+
+  const fillMissingBtn = containerCell.querySelector(".details-fill-missing-btn");
+  if (fillMissingBtn) {
+    fillMissingBtn.disabled = emptyCount === 0;
+    fillMissingBtn.addEventListener("click", async () => {
+      const targets = rows.filter((x) => isStatusEmpty(x.status) && x.questionId);
+      if (!targets.length) return;
+      const confirmed = window.confirm(`Зарахувати правильну відповідь для ${targets.length} пропущених питань?`);
+      if (!confirmed) return;
+      try {
+        fillMissingBtn.disabled = true;
+        for (const item of targets) {
+          await gradeQuestionForStudent(sid, String(item.questionId), "auto");
+        }
+        const refreshed = sessionDetailsCache.get(sid) || [];
+        renderDetailsContent(containerCell, sid, refreshed);
+        await loadAdminResults();
+      } catch (err) {
+        console.error(err);
+        window.alert(err.message || "Не вдалося масово заповнити пропущені питання.");
+      } finally {
+        fillMissingBtn.disabled = false;
+      }
+    });
+  }
+
+  containerCell.querySelectorAll(".grade-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetSessionId = String(btn.dataset.sessionId || "").trim();
+      const questionId = String(btn.dataset.questionId || "").trim();
+      const toggleReviewed = btn.dataset.toggleReviewed === "1";
+      const pairKey = String(btn.dataset.pairKey || "").trim();
+      const pairMark = String(btn.dataset.pairMark || "").trim();
+      const mark = String(btn.dataset.mark || "").trim();
+      if (!targetSessionId || !questionId) return;
+      try {
+        btn.disabled = true;
+        if (toggleReviewed) {
+          const current = (sessionDetailsCache.get(targetSessionId) || rows).find(
+            (x) => String(x.questionId || "") === questionId
+          );
+          const nextReviewed = !isManuallyReviewed(current);
+          await setQuestionManualReviewed(targetSessionId, questionId, nextReviewed);
+        } else {
+          if (pairKey && pairMark) {
+            await gradeQuestionPairForStudent(targetSessionId, questionId, pairKey, pairMark);
+          } else {
+            if (!mark) return;
+            await gradeQuestionForStudent(targetSessionId, questionId, mark);
+          }
+        }
+        const refreshed = sessionDetailsCache.get(targetSessionId) || [];
+        renderDetailsContent(containerCell, targetSessionId, refreshed);
+        if (!toggleReviewed) {
+          await loadAdminResults();
+        }
+      } catch (err) {
+        console.error(err);
+        window.alert(err.message || "Не вдалося оновити оцінку питання.");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+async function fetchSessionDetails(sessionId) {
+  if (!sessionId) return [];
+  if (sessionDetailsCache.has(sessionId)) return sessionDetailsCache.get(sessionId);
+  const response = await fetch(`/admin/results/${encodeURIComponent(sessionId)}/details`);
+  const data = await response.json();
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося отримати деталізацію");
+  }
+  const answers = Array.isArray(data.answers) ? data.answers : [];
+  sessionDetailsCache.set(sessionId, answers);
+  return answers;
+}
+
+async function gradeQuestionForStudent(sessionId, questionId, mark) {
+  const response = await fetch(`/admin/results/${encodeURIComponent(sessionId)}/grade-question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ questionId, mark }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося оновити перевірку питання.");
+  }
+  const answers = Array.isArray(data.answers) ? data.answers : [];
+  sessionDetailsCache.set(String(sessionId), answers);
+  return answers;
+}
+
+async function gradeQuestionPairForStudent(sessionId, questionId, pairKey, mark) {
+  const response = await fetch(`/admin/results/${encodeURIComponent(sessionId)}/grade-question-pair`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ questionId, pairKey, mark }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося оновити елемент matching.");
+  }
+  const answers = Array.isArray(data.answers) ? data.answers : [];
+  sessionDetailsCache.set(String(sessionId), answers);
+  return answers;
+}
+
+async function setQuestionManualReviewed(sessionId, questionId, reviewed) {
+  const response = await fetch(`/admin/results/${encodeURIComponent(sessionId)}/review-question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ questionId, reviewed: !!reviewed }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося зберегти ручну відмітку.");
+  }
+  const answers = Array.isArray(data.answers) ? data.answers : [];
+  sessionDetailsCache.set(String(sessionId), answers);
+  return answers;
+}
+
+function renderTable(results) {
+  resultsBody.innerHTML = "";
+  if (resultsTable) {
+    resultsTable.classList.toggle("admin-table-new", resultsViewMode === "new");
+  }
+  renderResultsSummary(results);
+  if (resultsHead) {
+    if (resultsViewMode === "new") {
+      resultsHead.innerHTML = `
+        <tr class="group-head">
+          <th colspan="4">Учень</th>
+          <th colspan="2">Іспит</th>
+          <th colspan="5">Бали</th>
+          <th colspan="1">Ручна перевірка</th>
+          <th colspan="1">Завершення</th>
+          <th colspan="1">Стан</th>
+          <th colspan="1">Дії</th>
+        </tr>
+        <tr>
+          <th>№</th>
+          <th>ПІБ</th>
+          <th>Клас</th>
+          <th>Логін</th>
+          <th>Варіант</th>
+          <th>Предмет за вибором</th>
+          <th>Укр. мова</th>
+          <th>Математика</th>
+          <th>Історія</th>
+          <th>За вибором</th>
+          <th>Сумарне</th>
+          <th>Перевірка</th>
+          <th>Завершено</th>
+          <th>Статус</th>
+          <th>Дії</th>
+        </tr>
+      `;
+    } else {
+      resultsHead.innerHTML = `
+        <tr>
+          <th>№</th>
+          <th>ПІБ</th>
+          <th>Клас</th>
+          <th>Логін</th>
+          <th>Варіант</th>
+          <th>Предмет за вибором</th>
+          <th>Укр. мова</th>
+          <th>Математика</th>
+          <th>Історія</th>
+          <th>За вибором (бали)</th>
+          <th>Усього</th>
+          <th>Перевірка</th>
+          <th>Завершено</th>
+          <th>Статус</th>
+          <th>Дії</th>
+        </tr>
+      `;
+    }
+  }
+  if (!Array.isArray(results) || results.length === 0) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="13">Немає результатів для відображення.</td>`;
+    resultsBody.appendChild(tr);
+    return;
+  }
+
+  results.forEach((report, index) => {
+    const row = document.createElement("tr");
+    const annulled = isAnnulledStatus(report.status);
+    if (resultsViewMode === "new" && annulled) {
+      row.classList.add("row-annulled");
+    }
+
+    const uaScore = safeScore(report.subjectResults, "Українська мова");
+    const mathScore = safeScore(report.subjectResults, "Математика");
+    const historyScore = safeScore(report.subjectResults, "Історія України");
+    const optionalLegacy = scoreForOptionalSubject(report.subjectResults);
+
+    const fullName =
+      report.fullName || `${report.surname || ""} ${report.name || ""}`.trim() || "—";
+    const total =
+      report.totalScore != null ? report.totalScore : uaScore + mathScore + historyScore + optionalLegacy;
+    const variant =
+      report.variant != null ? Number(report.variant) || 1 : 1;
+    const electiveScore =
+      report.electiveScore != null ? Number(report.electiveScore) || 0 : optionalLegacy;
+    const electiveMaxScore = report.electiveMaxScore != null ? Number(report.electiveMaxScore) || 0 : 0;
+    const ukrScore = report.ukrScore != null ? Number(report.ukrScore) || 0 : uaScore;
+    const ukrMaxScore = report.ukrMaxScore != null ? Number(report.ukrMaxScore) || 0 : 0;
+    const mathSubjectScore = report.mathScore != null ? Number(report.mathScore) || 0 : mathScore;
+    const mathMaxScore = report.mathMaxScore != null ? Number(report.mathMaxScore) || 0 : 0;
+    const historySubjectScore =
+      report.historyScore != null ? Number(report.historyScore) || 0 : historyScore;
+    const historyMaxScore = report.historyMaxScore != null ? Number(report.historyMaxScore) || 0 : 0;
+    const totalMaxScore = report.totalMaxScore != null ? Number(report.totalMaxScore) || 0 : 0;
+    const reviewedCount = Number(report.manualReviewedCount || 0);
+    const reviewedTotal = Number(report.manualReviewTotal || 0);
+    const reviewComplete =
+      report.manualReviewComplete === true || (reviewedTotal > 0 && reviewedCount >= reviewedTotal);
+    const reviewNotStarted = reviewedTotal > 0 && reviewedCount <= 0;
+    const reviewPartial = reviewedTotal > 0 && reviewedCount > 0 && reviewedCount < reviewedTotal;
+    const reviewText = reviewedTotal > 0 ? `${reviewedCount} / ${reviewedTotal}` : "—";
+    const reviewBadge = reviewComplete
+      ? `<span class="status-ok">✔ перевірено</span>`
+      : `<span class="status-bad">✖ не перевірено</span>`;
+
+    if (!annulled) {
+      if (reviewComplete) {
+        row.classList.add("row-review-complete");
+      } else if (reviewPartial) {
+        row.classList.add("row-review-partial");
+      } else if (reviewNotStarted) {
+        row.classList.add("row-review-not-started");
+      }
+    }
+
+    row.innerHTML = `
+      <td data-label="№" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(String(index + 1))}</td>
+      <td data-label="ПІБ" class="${resultsViewMode === "new" ? "name-cell" : ""}">${escapeCell(fullName)}</td>
+      <td data-label="Клас">${escapeCell(report.className || report.class || "—")}</td>
+      <td data-label="Логін" class="${resultsViewMode === "new" ? "login-cell" : ""}">${escapeCell(report.login || "—")}</td>
+      <td data-label="Варіант">${escapeCell(String(variant))}</td>
+      <td data-label="${resultsViewMode === "new" ? "Предмет" : "Предмет за вибором"}">${escapeCell(report.electiveSubject || "—")}</td>
+      <td data-label="Укр. мова" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(ukrScore, ukrMaxScore))}</td>
+      <td data-label="Математика" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(mathSubjectScore, mathMaxScore))}</td>
+      <td data-label="Історія" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(historySubjectScore, historyMaxScore))}</td>
+      <td data-label="${resultsViewMode === "new" ? "За вибором" : "За вибором (бали)"}" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(electiveScore, electiveMaxScore))}</td>
+      <td data-label="Усього" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(total, totalMaxScore))}</td>
+      <td data-label="Ручна перевірка" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(reviewText)}<br/>${reviewBadge}</td>
+      <td data-label="Завершено">${formatDate(report.finishedAt)}</td>
+      <td data-label="Статус">${sessionStatusBadge(report.status || "—")}</td>
+      <td data-label="Дії">
+        <button type="button" class="details-btn" data-index="${index}" data-session-id="${escapeCell(
+          String(report.sessionId || "")
+        )}">Детальніше</button>
+        <button type="button" class="delete-btn" data-delete-session-id="${escapeCell(
+          String(report.sessionId || "")
+        )}">Видалити</button>
+      </td>
+    `;
+
+    const detailsRow = createDetailsRow(report, index);
+    const currentSessionId = String(report.sessionId || "").trim();
+    const detailsBtn = row.querySelector(".details-btn");
+    if (expandedDetailsSessionIds.has(currentSessionId)) {
+      detailsRow.style.display = "table-row";
+      if (detailsBtn) detailsBtn.textContent = "Сховати";
+      const td = detailsRow.querySelector("td");
+      if (td) {
+        const cachedAnswers = sessionDetailsCache.get(currentSessionId);
+        if (Array.isArray(cachedAnswers) && cachedAnswers.length > 0) {
+          renderDetailsContent(td, currentSessionId, cachedAnswers);
+        } else {
+          td.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
+          fetchSessionDetails(currentSessionId)
+            .then((answers) => {
+              renderDetailsContent(td, currentSessionId, answers);
+            })
+            .catch((err) => {
+              console.error(err);
+              td.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
+            });
+        }
+      }
+    }
+
+    resultsBody.appendChild(row);
+    resultsBody.appendChild(detailsRow);
+  });
+
+  document.querySelectorAll(".details-btn").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const index = button.dataset.index;
+      const details = document.getElementById(`details-${index}`);
+      if (!details) return;
+
+      const isHidden = details.style.display === "none";
+      details.style.display = isHidden ? "table-row" : "none";
+      button.textContent = isHidden ? "Сховати" : "Детальніше";
+      const sid = String(button.dataset.sessionId || "").trim();
+      if (isHidden) expandedDetailsSessionIds.add(sid);
+      else expandedDetailsSessionIds.delete(sid);
+      if (!isHidden) return;
+
+      const td = details.querySelector("td");
+      if (!td) return;
+      try {
+        td.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
+        const answers = await fetchSessionDetails(sid);
+        renderDetailsContent(td, sid, answers);
+      } catch (err) {
+        console.error(err);
+        td.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
+      }
+    });
+  });
+  document.querySelectorAll(".delete-btn").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        button.disabled = true;
+        await deleteResultRecord(button.dataset.deleteSessionId);
+      } catch (err) {
+        console.error(err);
+        alert(err.message || "Не вдалося видалити запис.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
+}
+
+async function loadAdminResults() {
+  try {
+    const response = await fetch("/admin/results");
+    const data = await response.json();
+
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося отримати результати");
+    }
+
+    allResults = Array.isArray(data.results) ? data.results : [];
+    const filtered = filterResults(allResults, resultsSearchQuery);
+    statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
+    renderTable(filtered);
+  } catch (error) {
+    console.error("Помилка завантаження admin results:", error);
+    statusText.textContent = "Помилка завантаження результатів.";
+    resultsBody.innerHTML = "";
+  }
+}
+
+function normalizeSearchText(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function filterResults(results, query) {
+  const q = normalizeSearchText(query);
+  if (!q) return Array.isArray(results) ? results : [];
+  return (Array.isArray(results) ? results : []).filter((report, idx) => {
+    const number = String(idx + 1);
+    const fullName = String(
+      report.fullName || `${report.surname || ""} ${report.name || ""}`.trim() || ""
+    );
+    const surname = String(report.surname || "");
+    const name = String(report.name || "");
+    const login = String(report.login || "");
+    const haystack = [number, fullName, surname, name, login]
+      .map((x) => normalizeSearchText(x))
+      .join(" ");
+    return haystack.includes(q);
+  });
+}
+
+function applyResultsFiltersAndRender() {
+  const filtered = filterResults(allResults, resultsSearchQuery);
+  if (statusText) statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
+  renderTable(filtered);
+}
+
+async function deleteResultRecord(sessionId) {
+  const sid = String(sessionId || "").trim();
+  if (!sid) return;
+  const ok = window.confirm("Видалити цей запис тестування? Дію не можна скасувати.");
+  if (!ok) return;
+  const res = await fetch(`/admin/results/${encodeURIComponent(sid)}`, { method: "DELETE" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося видалити запис.");
+  }
+  allResults = allResults.filter((r) => String(r.sessionId || "") !== sid);
+  sessionDetailsCache.delete(sid);
+  applyResultsFiltersAndRender();
+}
+
+function setResultsViewMode(nextMode) {
+  resultsViewMode = nextMode === "old" ? "old" : "new";
+  if (resultsViewNewBtn) {
+    resultsViewNewBtn.classList.toggle("active", resultsViewMode === "new");
+    resultsViewNewBtn.classList.toggle("secondary", resultsViewMode !== "new");
+  }
+  if (resultsViewOldBtn) {
+    resultsViewOldBtn.classList.toggle("active", resultsViewMode === "old");
+    resultsViewOldBtn.classList.toggle("secondary", resultsViewMode !== "old");
+  }
+  applyResultsFiltersAndRender();
+}
+
+resultsViewNewBtn?.addEventListener("click", () => setResultsViewMode("new"));
+resultsViewOldBtn?.addEventListener("click", () => setResultsViewMode("old"));
+resultsSearchInput?.addEventListener("input", (event) => {
+  resultsSearchQuery = event.target && event.target.value != null ? String(event.target.value) : "";
+  applyResultsFiltersAndRender();
+});
+
+questionFixApplyBtn?.addEventListener("click", async () => {
+  const questionId = String(questionFixInput?.value || "").trim();
+  if (!questionId) {
+    if (questionFixStatus) questionFixStatus.textContent = "Вкажіть ID питання.";
+    return;
+  }
+  const confirmed = window.confirm(
+    `Зарахувати питання "${questionId}" як правильне всім завершеним неанульованим сесіям?`
+  );
+  if (!confirmed) return;
+  try {
+    if (questionFixApplyBtn) questionFixApplyBtn.disabled = true;
+    if (questionFixStatus) questionFixStatus.textContent = "Оновлення результатів...";
+    const res = await fetch("/admin/results/mark-question-correct", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questionId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося застосувати масове зарахування.");
+    }
+    if (questionFixStatus) {
+      questionFixStatus.textContent =
+        `Готово. Перевірено: ${Number(data.affected || 0)}; змінено: ${Number(data.changed || 0)}.`;
+    }
+    await loadAdminResults();
+  } catch (err) {
+    console.error(err);
+    if (questionFixStatus) questionFixStatus.textContent = err.message || "Помилка оновлення.";
+  } finally {
+    if (questionFixApplyBtn) questionFixApplyBtn.disabled = false;
+  }
+});
+
+recalculateFinishedBtn?.addEventListener("click", async () => {
+  const confirmed = window.confirm(
+    "Перерахувати всі завершені неанульовані сесії за поточним алгоритмом?"
+  );
+  if (!confirmed) return;
+  try {
+    if (recalculateFinishedBtn) recalculateFinishedBtn.disabled = true;
+    if (questionFixStatus) questionFixStatus.textContent = "Масовий перерахунок...";
+    const res = await fetch("/admin/results/recalculate-finished", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося перерахувати завершені сесії.");
+    }
+    if (questionFixStatus) {
+      questionFixStatus.textContent =
+        `Перерахунок завершено. Оновлено: ${Number(data.updated || 0)} з ${Number(data.total || 0)}.`;
+    }
+    await loadAdminResults();
+  } catch (err) {
+    console.error(err);
+    if (questionFixStatus) questionFixStatus.textContent = err.message || "Помилка перерахунку.";
+  } finally {
+    if (recalculateFinishedBtn) recalculateFinishedBtn.disabled = false;
+  }
+});
+
+function renderStudentsTable(list) {
+  studentsBody.innerHTML = "";
+  list.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${escapeCell(row.fullName || "—")}</td>
+      <td>${escapeCell(row.className || "—")}</td>
+      <td>${escapeCell(row.electiveSubject || "—")}</td>
+      <td>${escapeCell(row.login || "—")}</td>
+      <td><strong>${escapeCell(row.password || "—")}</strong></td>
+      <td>${escapeCell(formatDate(row.createdAt))}</td>
+    `;
+    studentsBody.appendChild(tr);
+  });
+}
+
+async function loadAdminStudents() {
+  if (!studentsStatus || !studentsBody) return;
+  try {
+    const response = await fetch("/admin/students");
+    const data = await response.json();
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося отримати користувачів");
+    }
+    allStudents = Array.isArray(data.students) ? data.students : [];
+    studentsStatus.textContent = `Користувачів: ${allStudents.length}`;
+    renderStudentsTable(allStudents);
+  } catch (error) {
+    console.error("Помилка завантаження користувачів:", error);
+    studentsStatus.textContent = "Помилка завантаження користувачів.";
+    studentsBody.innerHTML = "";
+  }
+}
+
+if (exportXlsxBtn) {
+  exportXlsxBtn.addEventListener("click", () => {
+    window.location.href = "/admin/export/results.xlsx";
+  });
+}
+
+if (exportImportedAccountsXlsxBtn) {
+  exportImportedAccountsXlsxBtn.addEventListener("click", () => {
+    const rows = (lastImportedAccounts || []).map((row) => ({
+      "ПІБ": row.fullName || "—",
+      "Клас": row.className || "—",
+      "Предмет за вибором": row.electiveSubject || "—",
+      "Логін": row.login || "—",
+      "Пароль": row.password || "—",
+      "Примітка": row.error || "—",
+    }));
+    if (!rows.length) {
+      importStatus.textContent = "Немає створених облікових записів для експорту.";
+      return;
+    }
+    exportRowsToXlsx(rows, "created-accounts.xlsx", "Створені акаунти");
+  });
+}
+
+if (exportAllAccountsXlsxBtn) {
+  exportAllAccountsXlsxBtn.addEventListener("click", () => {
+    const rows = (allStudents || []).map((row) => ({
+      "ПІБ": row.fullName || "—",
+      "Клас": row.className || "—",
+      "Предмет за вибором": row.electiveSubject || "—",
+      "Логін": row.login || "—",
+      "Пароль": row.password || "—",
+      "Створено": formatDate(row.createdAt),
+    }));
+    if (!rows.length) {
+      if (studentsStatus) studentsStatus.textContent = "Немає користувачів для експорту.";
+      return;
+    }
+    exportRowsToXlsx(rows, "all-created-accounts.xlsx", "Користувачі");
+  });
+}
+
+const examGateStatus = document.getElementById("examGateStatus");
+const examOpenBtn = document.getElementById("examOpenBtn");
+const examCloseBtn = document.getElementById("examCloseBtn");
+
+async function loadExamGate() {
+  if (!examGateStatus) return;
+  try {
+    const res = await fetch("/admin/exam-settings");
+    const data = await res.json();
+    const open = data.success && data.testingOpen;
+    examGateStatus.textContent = open
+      ? "Статус: тестування відкрите. Учні можуть увійти та почати сесію."
+      : "Статус: тестування закрите. Учні не можуть увійти.";
+    if (examOpenBtn) examOpenBtn.disabled = !!open;
+    if (examCloseBtn) examCloseBtn.disabled = !open;
+  } catch (e) {
+    console.error(e);
+    examGateStatus.textContent = "Не вдалося отримати статус.";
+  }
+}
+
+examOpenBtn?.addEventListener("click", async () => {
+  examOpenBtn.disabled = true;
+  try {
+    const res = await fetch("/admin/exam-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ open: true }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    await loadExamGate();
+  } catch (e) {
+    console.error(e);
+    alert(e.message || "Не вдалося відкрити тестування");
+    await loadExamGate();
+  }
+});
+
+examCloseBtn?.addEventListener("click", async () => {
+  examCloseBtn.disabled = true;
+  try {
+    const res = await fetch("/admin/exam-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ open: false }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    await loadExamGate();
+  } catch (e) {
+    console.error(e);
+    alert(e.message || "Не вдалося закрити тестування");
+    await loadExamGate();
+  }
+});
+
+loadExamGate();
+loadAdminResults();
+loadAdminStudents();
+
+// ===== Active Sessions Real-time Support =====
+
+function formatTimeAgo(isoString) {
+  if (!isoString) return "—";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "—";
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  const diffSec = Math.floor((diffMs % 66000) / 1000);
+
+  if (diffMin === 0) return `${diffSec}s`;
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHours = Math.floor(diffMin / 60);
+  return `${diffHours}h`;
+}
+
+function formatSessionTime(seconds) {
+  if (seconds <= 0) return "0 сек";
+  if (seconds < 60) return `${seconds} сек`;
+  const minutes = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (minutes < 60) return `${minutes}m ${secs}s`;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${hours}h ${mins}m`;
+}
+
+function renderActiveSessionsTable(sessions) {
+  if (!activeSessionsBody) return;
+  activeSessionsBody.innerHTML = "";
+
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="11" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
+    activeSessionsBody.appendChild(tr);
+    return;
+  }
+
+  sessions.forEach((session, idx) => {
+    const tr = document.createElement("tr");
+
+    // Визначити статус
+    let statusBadge = session.inBreak
+      ? `<span class="status-in-break">⏸ Перерва</span>`
+      : `<span class="status-active">● Активна</span>`;
+
+    const progressPercent = session.progress || 0;
+    const progressBar = `
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: ${progressPercent}%">
+          ${progressPercent > 10 ? progressPercent + "%" : ""}
+        </div>
+      </div>
+      <span style="font-size: 0.8rem; margin-left: 6px;">${session.answeredCount}/${session.totalQuestions}</span>
+    `;
+
+    const questionText = session.currentQuestionText || "—";
+    const questionDisplay = questionText.length > 50 ? questionText.substring(0, 50) + "..." : questionText;
+
+    const subjectDisplay = session.currentQuestionSubject || "—";
+
+    const timeAgo = formatTimeAgo(session.startedAt);
+    
+    tr.innerHTML = `
+      <td data-label="Логін">${escapeCell(session.login)}</td>
+      <td data-label="ПІБ">${escapeCell(session.fullName)}</td>
+      <td data-label="Клас">${escapeCell(session.className)}</td>
+      <td data-label="Предмет">${escapeCell(session.electiveSubject)}</td>
+      <td data-label="Блок" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
+      <td data-label="Прогрес">${progressBar}</td>
+      <td data-label="Поточне питання" class="question-text-cell" title="${escapeCell(questionText)}">${escapeCell(questionDisplay)}</td>
+      <td data-label="Предмет питання">${escapeCell(subjectDisplay)}</td>
+      <td data-label="Прошло часу" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
+      <td data-label="Статус">${statusBadge}</td>
+      <td data-label="Дія" style="text-align:center;">
+        <button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
+          String(session.sessionId || "")
+        )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>
+      </td>
+    `;
+
+    activeSessionsBody.appendChild(tr);
+  });
+}
+
+async function finishActiveSession(sessionId) {
+  const sid = String(sessionId || "").trim();
+  if (!sid) return;
+  const ok = window.confirm("Достроково завершити цю сесію?");
+  if (!ok) return;
+  try {
+    const response = await fetch(`/admin/active-sessions/${encodeURIComponent(sid)}/finish`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const data = await response.json();
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося завершити сесію");
+    }
+    loadActiveSessions();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+}
+
+async function loadActiveSessions() {
+  if (!activeSessionsStatus) return;
+
+  try {
+    const response = await fetch("/admin/active-sessions");
+    const data = await response.json();
+
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || "Не вдалося отримати активні сесії");
+    }
+
+    activeSessions = Array.isArray(data.sessions) ? data.sessions : [];
+    const count = data.count || 0;
+
+    if (count === 0) {
+      activeSessionsStatus.textContent = "Активних сесій немає";
+    } else {
+      activeSessionsStatus.textContent = `Активних сесій: ${count}`;
+    }
+
+    renderActiveSessionsTable(activeSessions);
+  } catch (error) {
+    console.error("Помилка завантаження активних сесій:", error);
+    activeSessionsStatus.textContent = "Помилка завантаження активних сесій.";
+    if (activeSessionsBody) activeSessionsBody.innerHTML = "";
+  }
+}
+
+function startAutoRefresh() {
+  // Clear existing interval if any
+  if (activeSessionsRefreshInterval) {
+    clearInterval(activeSessionsRefreshInterval);
+    activeSessionsRefreshInterval = null;
+  }
+
+  // Set up new interval (3 seconds)
+  activeSessionsRefreshInterval = setInterval(() => {
+    loadActiveSessions();
+  }, 3000);
+
+  // Load immediately
+  loadActiveSessions();
+}
+
+function stopAutoRefresh() {
+  if (activeSessionsRefreshInterval) {
+    clearInterval(activeSessionsRefreshInterval);
+    activeSessionsRefreshInterval = null;
+  }
+}
+
+if (autoRefreshCheckbox) {
+  autoRefreshCheckbox.addEventListener("change", (e) => {
+    if (e.target.checked) {
+      startAutoRefresh();
+    } else {
+      stopAutoRefresh();
+    }
+  });
+}
+
+if (refreshActiveSessionsBtn) {
+  refreshActiveSessionsBtn.addEventListener("click", () => {
+    loadActiveSessions();
+  });
+}
+
+if (activeSessionsBody) {
+  activeSessionsBody.addEventListener("click", (event) => {
+    const btn = event.target && event.target.closest ? event.target.closest("[data-end-session-id]") : null;
+    if (!btn) return;
+    const sid = String(btn.dataset.endSessionId || "").trim();
+    if (!sid) return;
+    finishActiveSession(sid);
+  });
+}
+
+// Start auto-refresh by default
+startAutoRefresh();
+
+// === Массовое управление таймером ===
+const setTimerBtn = document.getElementById("setTimerBtn");
+const setTimerSeconds = document.getElementById("setTimerSeconds");
+const setTimerStatus = document.getElementById("setTimerStatus");
+
+if (setTimerBtn && setTimerSeconds) {
+  setTimerBtn.addEventListener("click", async () => {
+    const seconds = Number(setTimerSeconds.value);
+    setTimerStatus.textContent = "Виконується...";
+    setTimerBtn.disabled = true;
+    try {
+      const resp = await fetch("/admin/set-timer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds })
+      });
+      const data = await resp.json();
+      if (data.success) {
+        setTimerStatus.textContent = `Оновлено для ${data.updated} сесій`;
+        setTimerSeconds.value = "";
+        loadActiveSessions();
+      } else {
+        setTimerStatus.textContent = data.message || "Помилка";
+      }
+    } catch (err) {
+      setTimerStatus.textContent = "Помилка з'єднання";
+    }
+    setTimerBtn.disabled = false;
+  });
+}
+

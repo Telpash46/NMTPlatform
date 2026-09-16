@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Адмін | Учні та результати НМТ</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    body {
+      display: block;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #eef3ff 0%, #f8fbff 55%, #edf7ff 100%);
+      padding: 24px;
+      box-sizing: border-box;
+    }
+
+    .admin-container {
+      max-width: 1280px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 18px;
+      padding: 28px;
+      border: 1px solid #e7ecf8;
+      box-shadow: 0 14px 38px rgba(31, 60, 136, 0.12);
+    }
+
+    .admin-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #e9eef9;
+    }
+
+    .admin-logo {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 6px 14px rgba(31, 60, 136, 0.16);
+      padding: 6px;
+      box-sizing: border-box;
+    }
+
+    .admin-title {
+      margin: 0;
+      font-size: 1.5rem;
+      color: #1f3c88;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    .admin-subtitle {
+      margin: 4px 0 0;
+      color: #4a5f92;
+      font-size: 0.95rem;
+    }
+
+    .admin-section {
+      margin-bottom: 26px;
+      padding: 18px 18px 20px;
+      border: 1px solid #e9eef9;
+      border-radius: 14px;
+      background: #fcfdff;
+    }
+
+    .admin-section h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+      color: #1f3c88;
+    }
+
+    .admin-table-wrap {
+      overflow-x: auto;
+      border: 1px solid #e3e9f6;
+      border-radius: 12px;
+      background: #fff;
+      width: 100%;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      border: 1px solid #e7edf8;
+      padding: 9px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f5f8ff;
+      color: #1f3c88;
+      white-space: nowrap;
+    }
+
+    .details-row {
+      background: #fbfcff;
+    }
+
+    .details-list {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .details-list li {
+      margin-bottom: 10px;
+    }
+
+    .status-ok {
+      color: #1e8e3e;
+      font-weight: 700;
+    }
+
+    .status-bad {
+      color: #c62828;
+      font-weight: 700;
+    }
+
+    .status-annulled {
+      color: #b00020;
+      font-weight: 800;
+    }
+
+    .results-view-switch {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .results-view-switch .btn-admin.active {
+      box-shadow: inset 0 0 0 2px rgba(31, 60, 136, 0.2);
+      filter: brightness(1.02);
+    }
+
+    .results-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 10px 0 12px;
+    }
+
+    .results-summary-item {
+      border: 1px solid #d8e2f7;
+      background: #f8fbff;
+      color: #1f3c88;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .admin-table-new tr:nth-child(even):not(.details-row) td {
+      background: #fbfdff;
+    }
+
+    .admin-table-new .row-annulled td {
+      background: #fff1f1 !important;
+      border-color: #f1caca;
+    }
+
+    .admin-table-new .row-review-not-started td {
+      background: #fff1f1;
+      border-color: #f1caca;
+    }
+
+    .admin-table-new .row-review-partial td {
+      background: #fffbe8;
+      border-color: #ecdca1;
+    }
+
+    .admin-table-new .row-review-complete td {
+      background: #eefaf0;
+      border-color: #b8e0bf;
+    }
+
+    .admin-table-new .score-cell {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-weight: 700;
+    }
+
+    .admin-table-new .name-cell {
+      font-weight: 700;
+      color: #17336f;
+    }
+
+    .admin-table-new .status-finished {
+      color: #1f3c88;
+      font-weight: 700;
+    }
+
+    .admin-table-new .login-cell {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+    }
+
+    #resultsTable {
+      width: 100%;
+      table-layout: auto;
+      min-width: 100%;
+    }
+
+    #resultsTable th {
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+
+    #resultsTable td {
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+
+    #resultsTable td:last-child {
+      min-width: 150px;
+    }
+
+    .results-search {
+      margin: 8px 0 10px;
+      width: min(420px, 100%);
+    }
+
+    .results-search input {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #c7d6f3;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    .results-search input:focus {
+      border-color: #2e57b5;
+      box-shadow: 0 0 0 2px rgba(46, 87, 181, 0.12);
+    }
+
+    .question-fix-tools {
+      margin: 8px 0 12px;
+      display: grid;
+      grid-template-columns: minmax(220px, 320px) auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .question-fix-tools input {
+      border: 1px solid #c7d6f3;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    .question-fix-tools input:focus {
+      border-color: #2e57b5;
+      box-shadow: 0 0 0 2px rgba(46, 87, 181, 0.12);
+    }
+
+    #questionFixStatus {
+      margin-top: 6px;
+    }
+
+    .admin-table-new thead tr.group-head th {
+      background: #eaf1ff;
+      text-align: center;
+      font-size: 0.82rem;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
+    .import-preview {
+      margin-top: 12px;
+      max-height: 240px;
+      overflow: auto;
+      border: 1px solid #dbe3f3;
+      border-radius: 10px;
+      padding: 10px;
+      background: #fff;
+      font-family: ui-monospace, monospace;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+    }
+
+    .import-table-wrap {
+      overflow-x: auto;
+      margin-top: 12px;
+    }
+
+    .import-table-wrap table {
+      font-size: 0.85rem;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+
+    .btn-admin {
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      background: linear-gradient(135deg, #1f3c88 0%, #2e57b5 100%);
+      color: #fff;
+      transition: transform 0.12s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-admin.secondary {
+      background: #fff;
+      color: #1f3c88;
+      border: 1px solid #b8c9ee;
+    }
+
+    .btn-admin:hover:not(:disabled) {
+      filter: brightness(1.04);
+      box-shadow: 0 8px 18px rgba(31, 60, 136, 0.2);
+    }
+
+    .btn-admin:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn-admin:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .hint {
+      font-size: 0.88rem;
+      color: #555;
+      margin: 8px 0 0;
+      line-height: 1.45;
+    }
+
+    #statusText,
+    #studentsStatus,
+    #importStatus {
+      font-size: 0.92rem;
+      color: #42598c;
+      margin: 8px 0 10px;
+      font-weight: 600;
+    }
+
+    .details-btn {
+      border: 1px solid #b6c8ee;
+      background: #fff;
+      color: #244da5;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .details-btn:hover {
+      background: #f2f6ff;
+    }
+
+    .delete-btn {
+      border: 1px solid #efb4b4;
+      background: #fff5f5;
+      color: #a42222;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+
+    .delete-btn:hover {
+      background: #ffe9e9;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .status-active {
+      color: #0d652d;
+      font-weight: 700;
+      background: #f1f8f5;
+      padding: 3px 6px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+
+    .status-in-break {
+      color: #8f7200;
+      font-weight: 700;
+      background: #fff8e1;
+      padding: 3px 6px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+
+    .end-session-btn {
+      border: 1px solid #efb4b4;
+      background: #fff5f5;
+      color: #a42222;
+      border-radius: 8px;
+      width: 30px;
+      height: 30px;
+      line-height: 1;
+      font-size: 1.1rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .end-session-btn:hover {
+      background: #ffe9e9;
+    }
+
+    .progress-bar {
+      display: inline-block;
+      width: 100%;
+      max-width: 120px;
+      height: 20px;
+      background: #f0f3f8;
+      border: 1px solid #d5dce7;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #1f3c88, #2e57b5);
+      transition: width 0.3s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    #activeSessionsTable tbody tr:hover {
+      background: #f9fbff;
+    }
+
+    .question-text-cell {
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.85rem;
+    }
+
+    .manual-review-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin: 6px 0 10px;
+    }
+
+    .manual-review-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      color: #1f3c88;
+    }
+
+    .subject-focus-wrap select {
+      border: 1px solid #c7d6f3;
+      border-radius: 8px;
+      background: #fff;
+      color: #17336f;
+      min-width: 180px;
+      padding: 5px 8px;
+      font-size: 0.88rem;
+      outline: none;
+    }
+
+    .subject-focus-wrap select:disabled {
+      background: #f4f6fb;
+      color: #8a97b3;
+      cursor: not-allowed;
+    }
+
+    .grade-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pair-review-wrap {
+      margin-top: 8px;
+      border-top: 1px dashed #d4def3;
+      padding-top: 8px;
+    }
+
+    .pair-review-title {
+      font-size: 0.76rem;
+      color: #4d6294;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .pair-review-row {
+      display: grid;
+      grid-template-columns: 42px minmax(80px, 1fr) minmax(90px, 1fr) 30px 30px;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .pair-review-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      color: #17336f;
+      font-weight: 700;
+    }
+
+    .pair-review-user,
+    .pair-review-correct {
+      font-size: 0.76rem;
+      color: #3f507a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .grade-btn {
+      border: 1px solid #b9c9ea;
+      border-radius: 7px;
+      background: #fff;
+      color: #173b89;
+      min-width: 30px;
+      height: 30px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .grade-btn:hover:not(:disabled) {
+      background: #edf3ff;
+    }
+
+    .grade-btn-plus {
+      color: #1f3c88;
+    }
+
+    .grade-btn-minus {
+      color: #a42222;
+      border-color: #efb4b4;
+      background: #fff3f3;
+    }
+
+    .grade-btn-minus.active {
+      box-shadow: inset 0 0 0 2px rgba(164, 34, 34, 0.2);
+    }
+
+    .grade-btn-reviewed {
+      color: #6a4b00;
+      border-color: #e5cf90;
+      background: #fff8df;
+      min-width: 86px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 0 8px;
+    }
+
+    .grade-btn-reviewed.active {
+      color: #0d652d;
+      border-color: #9fd3b0;
+      background: #edf9f1;
+      box-shadow: inset 0 0 0 2px rgba(13, 101, 45, 0.18);
+    }
+
+    .grade-btn-ok {
+      color: #0f6f30;
+      border-color: #9fd3b0;
+    }
+
+    .grade-btn-ok.active {
+      box-shadow: inset 0 0 0 2px rgba(13, 101, 45, 0.18);
+      background: #edf9f1;
+    }
+
+    .grade-btn-bad {
+      color: #a42222;
+      border-color: #efb4b4;
+    }
+
+    .grade-btn-bad.active {
+      box-shadow: inset 0 0 0 2px rgba(164, 34, 34, 0.2);
+      background: #fff3f3;
+    }
+
+    .details-status-correct td {
+      background: #f3fbf5;
+    }
+
+    .details-status-wrong td {
+      background: #fff4f4;
+    }
+
+    .details-status-empty td {
+      background: #fffdf1;
+    }
+
+    .details-reviewed td {
+      border-top: 1px solid #8ecfa5;
+      border-bottom: 1px solid #8ecfa5;
+    }
+
+    .details-subject-focused td {
+      box-shadow: inset 4px 0 0 #2e57b5;
+    }
+
+    .details-subject-muted td {
+      opacity: 0.58;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.7;
+      }
+    }
+
+    .updating {
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    @media (max-width: 900px) {
+      body {
+        padding: 12px;
+      }
+
+      .admin-container {
+        padding: 16px;
+      }
+
+      .admin-header {
+        align-items: flex-start;
+      }
+
+      .admin-title {
+        font-size: 1.25rem;
+      }
+    }
+
+    @media (max-width: 1100px) {
+      #resultsTable thead {
+        display: none;
+      }
+
+      #resultsTable tr:not(.details-row) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(160px, 1fr));
+        gap: 0;
+        border-bottom: 2px solid #dbe6fb;
+      }
+
+      #resultsTable tr:not(.details-row) td {
+        display: block;
+        border: 1px solid #edf1fa;
+        min-height: 44px;
+      }
+
+      #resultsTable tr:not(.details-row) td::before {
+        content: attr(data-label);
+        display: block;
+        color: #5a6f9f;
+        font-size: 0.75rem;
+        font-weight: 700;
+        margin-bottom: 3px;
+      }
+
+      .details-btn,
+      .delete-btn {
+        width: 100%;
+        margin: 4px 0 0;
+      }
+    }
+
+    @media (max-width: 760px) {
+      #resultsTable {
+        font-size: 0.8rem;
+      }
+
+      #resultsTable th,
+      #resultsTable td {
+        padding: 7px 8px;
+      }
+
+      .admin-table-wrap {
+        border-radius: 10px;
+      }
+
+      .question-fix-tools {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-container">
+    <header class="admin-header">
+      <img src="/images/logo.png" alt="Логотип ліцею" class="admin-logo" />
+      <div>
+        <h1 class="admin-title">Адмін-панель ліцею №46</h1>
+        <p class="admin-subtitle">Керування обліковими записами та результатами пробного НМТ</p>
+      </div>
+    </header>
+
+    <section class="admin-section">
+      <h2>Доступ учнів до тестування</h2>
+      <p class="hint">
+        Поки тестування <strong>закрито</strong>, учні не можуть увійти в систему та розпочати сесію. Службові акаунти
+        (наприклад, test) та вхід адміністратора з головної сторінки лишаються доступними.
+      </p>
+      <p id="examGateStatus" class="hint">Завантаження...</p>
+      <div class="btn-row">
+        <button type="button" id="examOpenBtn" class="btn-admin">Відкрити тестування</button>
+        <button type="button" id="examCloseBtn" class="btn-admin secondary">Закрити тестування</button>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Активні сесії учнів (реальний час)</h2>
+      <p class="hint">
+        Таблиця оновлюється автоматично кожні 3 секунди. Показано поточний блок, питання та прогрес кожного учня.
+      </p>
+      <div class="btn-row">
+        <button type="button" id="refreshActiveSessions" class="btn-admin secondary">Оновити зараз</button>
+        <label style="display: flex; align-items: center; gap: 8px; margin: 0;">
+          <input type="checkbox" id="autoRefreshCheckbox" checked />
+          <span style="font-size: 0.9rem; color: #42598c;">Авто-оновлення</span>
+        </label>
+      </div>
+      <div id="activeSessionsStatus" class="hint">Завантаження активних сесій...</div>
+      <div class="admin-table-wrap">
+        <table id="activeSessionsTable">
+          <thead>
+            <tr>
+              <th>Логін</th>
+              <th>ПІБ</th>
+              <th>Клас</th>
+              <th>Предмет</th>
+              <th>Блок</th>
+              <th>Прогрес</th>
+              <th>Поточне питання</th>
+              <th>Предмет питання</th>
+              <th>Прошло часу</th>
+              <th>Статус</th>
+              <th>Дія</th>
+            </tr>
+          </thead>
+          <tbody id="activeSessionsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Імпорт учнів (CSV / Excel)</h2>
+      <p class="hint">
+        Завантажте файл з колонками: <strong>fullName</strong>, <strong>className</strong>, <strong>electiveSubject</strong>
+        (роздільник — кома або крапка з комою). Для Excel збережіть аркуш як CSV або використайте .xlsx — таблицю буде прочитано з першого аркуша.
+        Якщо логін/пароль не вказані, вони генеруються автоматично.
+      </p>
+      <input type="file" id="importFile" accept=".csv,.txt,.xlsx,.xls,text/csv" />
+      <div class="btn-row">
+        <button type="button" id="importSubmitBtn" class="btn-admin" disabled>Імпортувати в базу</button>
+        <button type="button" id="exportImportedAccountsXlsxBtn" class="btn-admin secondary" disabled>
+          Експорт створених облікових записів (.xlsx)
+        </button>
+      </div>
+      <div id="importStatus" class="hint"></div>
+      <div id="importPreviewWrap" class="hidden">
+        <p class="hint">Попередній перегляд рядків:</p>
+        <div id="importPreview" class="import-preview"></div>
+      </div>
+      <div id="importResultWrap" class="hidden import-table-wrap">
+        <h3>Створені облікові записи (збережіть паролі)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>ПІБ</th>
+              <th>Клас</th>
+              <th>Предмет</th>
+              <th>Логін</th>
+              <th>Пароль</th>
+              <th>Примітка</th>
+            </tr>
+          </thead>
+          <tbody id="importResultBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Створені користувачі (логіни та паролі)</h2>
+      <div class="btn-row">
+        <button type="button" id="exportAllAccountsXlsxBtn" class="btn-admin secondary">
+          Експорт усіх облікових записів (.xlsx)
+        </button>
+      </div>
+      <div id="studentsStatus" class="hint">Завантаження...</div>
+      <div class="admin-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ПІБ</th>
+              <th>Клас</th>
+              <th>Предмет за вибором</th>
+              <th>Логін</th>
+              <th>Пароль</th>
+              <th>Створено</th>
+            </tr>
+          </thead>
+          <tbody id="studentsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Результати тестування</h2>
+      <div class="btn-row">
+        <div class="results-view-switch">
+          <button type="button" id="resultsViewNewBtn" class="btn-admin active">Нова версія</button>
+          <button type="button" id="resultsViewOldBtn" class="btn-admin secondary">Стара версія</button>
+        </div>
+        <button type="button" id="exportXlsxBtn" class="btn-admin secondary">Експорт у Excel (.xlsx)</button>
+      </div>
+      <div id="statusText">Завантаження...</div>
+      <div class="results-search">
+        <input
+          type="text"
+          id="resultsSearchInput"
+          placeholder="Пошук: №, логін, ім'я, прізвище"
+          autocomplete="off"
+        />
+      </div>
+      <div id="resultsSummary" class="results-summary"></div>
+      <div class="admin-table-wrap">
+        <table id="resultsTable">
+          <thead id="resultsHead"></thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Масове зарахування питання</h2>
+      <p class="hint">
+        Вкажіть ID питання з бази (наприклад, <strong>english_1</strong>), щоб зарахувати його як правильне
+        всім завершеним неанульованим сесіям та автоматично перерахувати бали.
+      </p>
+      <div class="question-fix-tools">
+        <input
+          type="text"
+          id="questionFixInput"
+          placeholder="ID питання (наприклад, english_1)"
+          autocomplete="off"
+        />
+        <button type="button" id="questionFixApplyBtn" class="btn-admin secondary">
+          Зарахувати всім як правильне
+        </button>
+        <button type="button" id="recalculateFinishedBtn" class="btn-admin secondary">
+          Перерахувати всі завершені сесії
+        </button>
+      </div>
+      <div id="questionFixStatus" class="hint"></div>
+    </section>
+
+    <section class="admin-section">
+      <h2>Масове керування таймером</h2>
+      <div class="btn-row" style="gap: 12px; align-items: center;">
+        <input type="number" id="setTimerSeconds" min="0" placeholder="Секунд" style="width: 120px;" />
+        <button type="button" id="setTimerBtn" class="btn-admin">Встановити час для всіх</button>
+        <span id="setTimerStatus" class="hint"></span>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="/admin.js?v=20260423manual-reviewed"></script>
+</body>
+</html>

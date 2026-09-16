@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Вхід | НМТ</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="brand-header">
+      <img src="/logo.png" alt="Логотип Харківського ліцею №46" class="brand-logo" />
+      <h1>
+        <span class="title-main">Харківський ліцей №46</span>
+        <span class="title-sub">Пробний НМТ-2026</span>
+      </h1>
+    </div>
+
+    <p id="examClosedBanner" class="exam-closed-banner hidden" role="status"></p>
+
+    <form id="loginForm">
+      <input type="text" id="username" placeholder="Логін" required autocomplete="username" />
+      <input type="password" id="password" placeholder="Пароль" required autocomplete="current-password" />
+      <label for="testVariant" class="form-label">Варіант</label>
+      <select id="testVariant" name="variant" required>
+        <option value="1">Варіант 1</option>
+        <option value="2">Варіант 2</option>
+      </select>
+      <button type="submit">Увійти</button>
+    </form>
+
+    <p id="message"></p>
+  </div>
+
+  <script src="/login.js"></script>
+</body>
+</html>

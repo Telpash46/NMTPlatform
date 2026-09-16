@@ -1,0 +1,34 @@
+const mongoose = require("mongoose");
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    surname: { type: String, required: true, trim: true },
+    class: { type: String, required: true, trim: true },
+    login: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    password: { type: String, required: true },
+    electiveSubject: { type: String, default: "", trim: true },
+    /** За замовчуванням учень; не student — службовий режим (див. helpers/accountFlags). */
+    role: { type: String, default: "student", trim: true, lowercase: true },
+    /** Деактивовані облікові записи не можуть увійти. */
+    isActive: { type: Boolean, default: true },
+    /** Для міграції з JSON (users.json id / results_admin userId). */
+    legacyUserId: { type: Number, sparse: true, unique: true },
+  },
+  { timestamps: true }
+);
+
+userSchema.set("toJSON", {
+  virtuals: true,
+  transform(_doc, ret) {
+    ret.id = ret._id.toString();
+    delete ret._id;
+    delete ret.__v;
+    delete ret.password;
+    ret.username = ret.login;
+    if (ret.role == null || String(ret.role).trim() === "") ret.role = "student";
+    return ret;
+  },
+});
+
+module.exports = mongoose.model("User", userSchema);

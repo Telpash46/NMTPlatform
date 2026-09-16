@@ -1,0 +1,14 @@
+.env
+node_modules/
+dist/
+.pip_local/
+venv/
+.venv/
+package-lock.json
+docs.zip
+question_stats_report.md
+audit_answer_keys.md
+audit_answer_keys.json
+answer_keys_fix_report.md
+docs/*
+data/*

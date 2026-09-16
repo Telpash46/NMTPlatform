@@ -1,0 +1,174 @@
+const fs = require("fs");
+const path = require("path");
+
+const dataDir = path.join(__dirname, "../data");
+const testStructurePath = path.join(dataDir, "test_structure.json");
+
+const Question = require("../models/Question");
+const { normalizeQuestion } = require("./normalizeQuestion");
+const { normalizeSubjectSlug } = require("./subjectSlugs");
+
+/** Одноразове заповнення variant=1 для документів, створених до появи поля variant. */
+let variantBackfillPromise = null;
+function ensureVariantsBackfilled() {
+  if (!variantBackfillPromise) {
+    variantBackfillPromise = Question.updateMany(
+      { $or: [{ variant: { $exists: false } }, { variant: null }] },
+      { $set: { variant: 1 } }
+    ).exec();
+  }
+  return variantBackfillPromise;
+}
+
+function readJson(filePath, fallback) {
+  try {
+    const raw = fs.readFileSync(filePath, "utf8").trim();
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function loadTestStructure() {
+  return readJson(testStructurePath, {
+    block1: ["ukr_language", "math"],
+    block2Required: ["history"],
+    block2Electives: ["english", "physics", "chemistry", "ukr_literature"],
+  });
+}
+
+function normalizeTestVariant(v) {
+  const n = Number(v);
+  return n === 2 ? 2 : 1;
+}
+
+function isEnglishVariant1ContainerQuestion(question, variant) {
+  if (variant !== 1 || !question) return false;
+  if (String(question.subject || "").toLowerCase() !== "english") return false;
+  const id = String(question.id || "").toLowerCase();
+  return id === "english_task3" || id === "english_task4";
+}
+
+async function loadSubjectByVariant(subject, block, testVariant) {
+  const variant = normalizeTestVariant(testVariant);
+  const filter = { subject, block, isActive: true, variant };
+  console.log("[testBuilder] SUBJECT:", subject, "VARIANT:", variant);
+  console.log("[testBuilder] MONGO FILTER:", JSON.stringify(filter));
+  return Question.find(filter)
+    .sort({ questionNumber: 1 })
+    .lean();
+}
+
+/**
+ * Block 1 (українська мова + математика) — лише MongoDB.
+ */
+async function loadBlock1QuestionsFromMongo(testVariant) {
+  const variant = normalizeTestVariant(testVariant);
+  console.log("[testBuilder] block1 variant:", variant, typeof variant);
+  const [ukrRaw, mathRaw] = await Promise.all([
+    loadSubjectByVariant("ukr_language", 1, variant),
+    loadSubjectByVariant("math", 1, variant),
+  ]);
+
+  const ukrQuestions = ukrRaw.map(normalizeQuestion);
+  const mathQuestions = mathRaw.map(normalizeQuestion);
+
+  return {
+    ukrQuestions,
+    mathQuestions,
+    combined: [...ukrQuestions, ...mathQuestions],
+  };
+}
+
+/**
+ * Block 2: обов'язкова історія + один обраний предмет (для конкретної сесії) — лише MongoDB.
+ */
+async function loadBlock2QuestionsFromMongo(electiveSlug, testVariant) {
+  const variant = normalizeTestVariant(testVariant);
+  console.log("[testBuilder] block2 variant:", variant, typeof variant);
+  const [historyRaw, electiveRaw] = await Promise.all([
+    loadSubjectByVariant("history", 2, variant),
+    loadSubjectByVariant(electiveSlug, 2, variant),
+  ]);
+
+  const normalizedHistory = historyRaw.map(normalizeQuestion);
+  const normalizedSelected = electiveRaw
+    .map(normalizeQuestion)
+    .filter((q) => !isEnglishVariant1ContainerQuestion(q, variant));
+
+  return {
+    history: normalizedHistory,
+    selected: normalizedSelected,
+    combined: [...normalizedHistory, ...normalizedSelected],
+  };
+}
+
+async function buildTestQuestionsForUser({ electiveSubject, testVariant = 1 }) {
+  const structure = loadTestStructure();
+  const allowedElectives = Array.isArray(structure.block2Electives) ? structure.block2Electives : [];
+  const electiveSlug = normalizeSubjectSlug(electiveSubject);
+  const variant = normalizeTestVariant(testVariant);
+
+  if (!electiveSlug || !allowedElectives.includes(electiveSlug)) {
+    return {
+      ok: false,
+      message:
+        "Необхідно обрати коректний предмет на вибір: Англійська мова, Фізика, Хімія, Українська література або Географія.",
+      testQuestions: [],
+      structure,
+      testVariant: variant,
+      block1UkrCount: 0,
+      block1MathCount: 0,
+      block2HistoryCount: 0,
+      block2SelectedCount: 0,
+    };
+  }
+
+  await ensureVariantsBackfilled();
+
+  const block1Subjects = Array.isArray(structure.block1) ? structure.block1 : [];
+  const block2RequiredSubjects = Array.isArray(structure.block2Required) ? structure.block2Required : [];
+
+  const { combined: block1Questions, ukrQuestions, mathQuestions } = await loadBlock1QuestionsFromMongo(
+    variant
+  );
+
+  const {
+    combined: block2Questions,
+    history: normalizedHistory,
+    selected: normalizedSelected,
+  } = await loadBlock2QuestionsFromMongo(electiveSlug, variant);
+
+  console.log("Block2 created:", {
+    history: normalizedHistory.length,
+    selected: normalizedSelected.length,
+    subject: electiveSlug,
+  });
+
+  return {
+    ok: true,
+    testVariant: variant,
+    structure,
+    selectedSubjects: {
+      block1: block1Subjects,
+      block2Required: block2RequiredSubjects,
+      block2Elective: electiveSlug,
+    },
+    blockStats: {
+      block1: block1Questions.length,
+      block2: block2Questions.length,
+    },
+    block1UkrCount: ukrQuestions.length,
+    block1MathCount: mathQuestions.length,
+    block2HistoryCount: normalizedHistory.length,
+    block2SelectedCount: normalizedSelected.length,
+    testQuestions: [...block1Questions, ...block2Questions],
+  };
+}
+
+module.exports = {
+  buildTestQuestionsForUser,
+  loadTestStructure,
+  normalizeTestVariant,
+};

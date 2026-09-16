@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>НМТ-2026 | Тест</title>
+  <link rel="stylesheet" href="/css/test.css?v=20260422ref-overlay" />
+</head>
+<body>
+  <!-- Вікно 2 після входу (Вікно 1 — index.html: логін, пароль, варіант): інфо про 4-й предмет → старт сесії -->
+  <div id="sessionStarter" class="session-starter">
+    <h1 class="session-starter__brand">НМТ-2026</h1>
+    <p id="sessionWindow1Hint" class="session-starter__login-hint" aria-live="polite"></p>
+
+    <section class="elective-picker" aria-labelledby="electivePickerTitle">
+      <h2 id="electivePickerTitle" class="elective-picker__title">Інформація про 4-й предмет</h2>
+      <p class="elective-picker__intro">
+        Ваш предмет за вибором уже призначено для акаунта. Перевірте інформацію нижче та натисніть кнопку для початку тесту.
+      </p>
+      <div id="electiveRadioList" class="elective-picker__list" role="radiogroup" aria-label="Предмет за вибором"></div>
+      <p id="electiveUnavailableNote" class="elective-picker__note hidden"></p>
+      <div id="studentStage1CodeWrap" class="student-stage1-code hidden" aria-labelledby="studentStage1CodeLabel">
+        <label id="studentStage1CodeLabel" class="student-stage1-code__label" for="studentStage1CodeInput"
+          >Код доступу (1-й етап)</label
+        >
+        <input
+          type="text"
+          id="studentStage1CodeInput"
+          class="student-stage1-code__input"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="Код, який зачитує інструктор"
+        />
+      </div>
+      <button type="button" id="confirmElectiveBtn" class="btn elective-picker__btn-confirm" disabled>
+        Почати тест
+      </button>
+    </section>
+  </div>
+
+  <!-- Перерва між етапами (учні): сесія в БД активна; таймер блоку 1 зупинено після підтвердження -->
+  <div id="breakScreen" class="break-screen hidden" role="region" aria-labelledby="breakScreenTitle">
+    <div class="break-screen__card">
+      <h2 id="breakScreenTitle" class="break-screen__title">Перерва</h2>
+      <p class="break-screen__text">
+        Перший етап завершено. Очікуйте вказівок інструктора. Сесія не завершується — після перерви введіть код другого
+        етапу та натисніть кнопку нижче.
+      </p>
+      <label class="break-screen__label" for="breakAccessCodeInput">Код доступу (2-й етап)</label>
+      <input
+        type="text"
+        id="breakAccessCodeInput"
+        class="break-screen__input"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Код від інструктора"
+      />
+      <button type="button" id="breakContinueBtn" class="btn break-screen__btn">Перейти до другого етапу</button>
+    </div>
+  </div>
+
+  <div id="testShell" class="test-shell hidden">
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+    <div id="networkWarningBanner" class="network-warning hidden" role="alert" aria-live="assertive">
+      Втрачено зʼєднання з інтернетом. Будь ласка, покличте адміністратора.
+    </div>
+    <div id="testToast" class="test-toast hidden" role="status" aria-live="polite"></div>
+
+    <header class="site-banner full-bleed" role="banner">
+      <div class="site-banner__brand">
+        <img class="site-banner__logo" src="/images/logo.png" width="44" height="44" alt="" />
+        <div class="site-banner__titles">
+          <div class="site-banner__title">Харківський ліцей №46</div>
+          <div class="site-banner__subtitle" id="siteBannerSubtitle">НМТ-2026</div>
+        </div>
+      </div>
+      <div class="site-banner__user" id="studentDisplayName" aria-live="polite"></div>
+    </header>
+
+    <nav class="ref-nav full-bleed" aria-label="Навігація іспиту та довідкових матеріалів" id="refNavBar">
+      <a class="ref-nav__link is-active" href="/test.html">Іспит</a>
+      <a class="ref-nav__link" href="/ref/pdf-viewer.html?file=ZNO_Math_dovidkovy-materialy.pdf">Математика: довідкові матеріали</a>
+      <a class="ref-nav__link" href="/ref/pdf-viewer.html?file=Fizyka_dovidkovi-materialy-1.pdf">Фізика: довідкові матеріали</a>
+      <a class="ref-nav__link" href="/ref/pdf-viewer.html?file=Hmiya_dovidkovi-materialy.pdf">Хімія: довідкові матеріали</a>
+      <a class="ref-nav__link" href="/ref/instruction.html">Інструкція</a>
+    </nav>
+
+    <div id="examHintBar" class="exam-hint full-bleed" role="note">
+      <p class="exam-hint__text">
+        Тест проходить на час. Вибравши відповідь, не забудьте натиснути
+        <strong>«Зберегти відповідь»</strong> — без цього відповідь не вважається збереженою.
+        <button type="button" class="exam-hint__hide" id="examHintHideBtn">Сховати</button>
+      </p>
+    </div>
+
+    <header class="top-bar">
+      <h1 class="top-bar__title" id="topTitle">НМТ-2026</h1>
+      <span class="block-badge" id="blockLabel">Блок 1</span>
+      <span class="top-bar__timer" id="timer" aria-live="polite">2:00:00</span>
+      <div class="top-bar__actions">
+        <button type="button" id="finishBtn" class="btn-finish">Завершити роботу над тестом</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div class="layout__main">
+        <nav id="subjectTabs" class="subject-tabs" aria-label="Предмети в блоці"></nav>
+        <div id="questionsContainer"></div>
+      </div>
+
+      <aside class="layout__aside" aria-label="Навігація по завданнях">
+        <div class="task-nav-panel">
+          <h2>Завдання</h2>
+          <div id="questionNavGrid" class="nav-grid"></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Довідники в цій самій вкладці (інакше при переході на іншу вкладку виходить повноекранний режим) -->
+    <div
+      id="refMaterialsOverlay"
+      class="ref-materials-overlay hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="refMaterialsOverlayTitle"
+      aria-hidden="true"
+    >
+      <div class="ref-materials-overlay__bar">
+        <span id="refMaterialsOverlayTitle" class="ref-materials-overlay__title">Довідкові матеріали</span>
+        <button type="button" id="refMaterialsCloseBtn" class="ref-materials-overlay__close">Повернутися до тесту</button>
+      </div>
+      <iframe id="refMaterialsFrame" class="ref-materials-overlay__frame" title="Довідкові матеріали"></iframe>
+    </div>
+  </div>
+
+  <!-- Завершення блоку 1 -->
+  <div id="modalFinishBlock1" class="test-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalFinishBlock1Title">
+    <div class="test-modal">
+      <h2 id="modalFinishBlock1Title" class="test-modal__title">Ви впевнені, що бажаєте завершити роботу над тестом?</h2>
+      <p class="test-modal__intro">
+        Переконайтеся, що Ви натиснули на &quot;Зберегти відповідь&quot; біля кожного виконаного завдання. Ви можете повернутися до будь-якого і надати та/або зберегти відповідь.
+      </p>
+      <div class="test-modal__actions">
+        <button type="button" id="modalFinishBlock1Confirm" class="btn-modal btn-modal--outline">
+          Завершити 1-й блок та перейти до перерви
+        </button>
+        <button type="button" id="modalFinishBlock1Cancel" class="btn-modal btn-modal--primary">Ні, повернутися до виконання</button>
+      </div>
+      <div id="modalFinishBlock1Alert" class="test-modal__alert hidden">
+        <span class="test-modal__alert-icon" aria-hidden="true">!</span>
+        <div class="test-modal__alert-body">
+          <strong>Не надано та/або не збережено відповіді до таких завдань:</strong>
+          <div id="modalFinishBlock1List" class="test-modal__alert-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Завершення блоку 2 (фініш тесту) -->
+  <div id="modalFinishBlock2" class="test-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalFinishBlock2Title">
+    <div class="test-modal test-modal--narrow">
+      <p id="modalFinishBlock2Title" class="test-modal__lead">
+        Для складання іспиту відведена лише одна спроба. Чи дійсно Ви підтверджуєте намір надіслати надані відповіді та завершити роботу над тестом, після чого повернутися до роботи буде не можливо?
+      </p>
+      <div class="test-modal__actions">
+        <button type="button" id="modalFinishBlock2Confirm" class="btn-modal btn-modal--outline">Так, завершити роботу</button>
+        <button type="button" id="modalFinishBlock2Cancel" class="btn-modal btn-modal--primary">Ні, повернутися до виконання</button>
+      </div>
+      <div class="test-modal__alert test-modal__alert--summary">
+        <span class="test-modal__alert-icon" aria-hidden="true">!</span>
+        <div class="test-modal__alert-body">
+          <strong>Кількість наданих відповідей від загальної:</strong>
+          <div id="modalFinishBlock2Summary" class="test-modal__summary-lines"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Вихід з повноекранного режиму (наприклад Esc) — учень бачить попередження -->
+  <div id="modalFullscreenWarning" class="test-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalFullscreenWarningTitle">
+    <div class="test-modal test-modal--narrow">
+      <h2 id="modalFullscreenWarningTitle" class="test-modal__title">Попередження</h2>
+      <p class="test-modal__intro">
+        Ви вийшли з повноекранного режиму. Поверніться до повноекранного режиму, щоб продовжити тест. Дозволено дві такі
+        спроби; третій вихід призведе до анулювання результату та завершення сесії (тестовий бал 0).
+      </p>
+      <div class="test-modal__actions">
+        <button type="button" id="modalFullscreenWarningOk" class="btn-modal btn-modal--primary">
+          Повернутися в повноекранний режим
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Анульовано через повторний вихід з fullscreen -->
+  <div id="modalTestAnnulled" class="test-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTestAnnulledTitle">
+    <div class="test-modal test-modal--narrow">
+      <h2 id="modalTestAnnulledTitle" class="test-modal__title">Тест анульовано</h2>
+      <p class="test-modal__intro">
+        Третій вихід з повноекранного режиму. Результат не зараховується, тестовий бал 0.
+      </p>
+      <div class="test-modal__actions">
+        <button type="button" id="modalTestAnnulledExit" class="btn-modal btn-modal--primary">ВИХІД</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Результати після завершення -->
+  <div id="modalTestResults" class="test-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTestResultsTitle">
+    <div class="test-modal test-modal--results">
+      <p id="modalTestResultsTitle" class="test-modal__done">Ви дочасно завершили роботу над тестом.</p>
+      <div class="test-results-table-wrap">
+        <span class="test-modal__alert-icon test-modal__alert-icon--table" aria-hidden="true">!</span>
+        <table class="test-results-table" aria-describedby="modalTestResultsTitle">
+          <thead>
+            <tr>
+              <th scope="col">Назва навчального предмета</th>
+              <th scope="col">Надано та збережено відповідей</th>
+              <th scope="col" class="test-results-table__score-col">Тестовий бал</th>
+            </tr>
+          </thead>
+          <tbody id="modalTestResultsBody"></tbody>
+        </table>
+      </div>
+      <p class="test-modal__logout-hint">Не забудьте вийти з системи, клікнувши на своє ПІБ у правому верхньому куті!</p>
+      <div class="test-modal__results-actions">
+        <button type="button" id="modalTestResultsExit" class="btn-modal btn-modal--primary">На головну</button>
+      </div>
+    </div>
+  </div>
+
+  <div
+    id="imagePreviewOverlay"
+    class="image-preview-overlay hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Перегляд зображення"
+  >
+    <button type="button" id="imagePreviewCloseBtn" class="image-preview-close" aria-label="Закрити перегляд">✕</button>
+    <img id="imagePreviewImg" class="image-preview-img" alt="" />
+  </div>
+
+  <script src="/js/test.js?v=20260423-eng-letters-task2img"></script>
+</body>
+</html>
