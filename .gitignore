@@ -12,3 +12,4 @@ audit_answer_keys.json
 answer_keys_fix_report.md
 docs/*
 data/*
+.DS_Store
