@@ -67,6 +67,9 @@ const sessionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+sessionSchema.index({ status: 1, finishedAt: -1 });
+sessionSchema.index({ status: 1, startedAt: -1 });
+
 sessionSchema.set("toJSON", {
   virtuals: true,
   transform(_doc, ret) {

@@ -16,6 +16,8 @@ async function connectDB() {
   try {
     console.log("[db] Connecting to MongoDB…");
     await mongoose.connect(MONGODB_URI);
+    const Session = require("../models/Session");
+    await Session.createIndexes();
     console.log("[db] MongoDB connected successfully.");
     return mongoose;
   } catch (err) {
