@@ -67,6 +67,10 @@
       box-sizing: border-box;
     }
 
+    html {
+      scroll-behavior: smooth;
+    }
+
     body {
       margin: 0;
       font-family: "Inter", "Segoe UI", -apple-system, Arial, sans-serif;
@@ -99,6 +103,14 @@
       display: none !important;
     }
 
+    .theme-anim,
+    .theme-anim *,
+    .theme-anim *::before,
+    .theme-anim *::after {
+      transition: background-color 0.22s ease, border-color 0.22s ease,
+        color 0.22s ease, box-shadow 0.22s ease !important;
+    }
+
     /* ===== Sidebar ===== */
     .sidebar {
       position: fixed;
@@ -110,6 +122,9 @@
       background: linear-gradient(180deg, #151b39 0%, #0d1127 100%);
       color: #aab6dd;
       border-right: 1px solid rgba(255, 255, 255, 0.06);
+      overflow-x: hidden;
+      transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .sidebar-brand {
@@ -117,6 +132,7 @@
       align-items: center;
       gap: 12px;
       padding: 20px 18px 16px;
+      min-width: 264px;
     }
 
     .sidebar-logo {
@@ -127,6 +143,11 @@
       background: rgba(255, 255, 255, 0.08);
       padding: 6px;
       flex: none;
+    }
+
+    .brand-text {
+      overflow: hidden;
+      white-space: nowrap;
     }
 
     .brand-name {
@@ -167,13 +188,18 @@
       font-size: 0.9rem;
       font-weight: 500;
       text-align: left;
-      transition: background 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
       position: relative;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
     }
 
     .sidebar-nav-btn:hover {
       background: rgba(255, 255, 255, 0.06);
       color: #ffffff;
+    }
+
+    .sidebar-nav-btn:active {
+      transform: translateY(1px);
     }
 
     .sidebar-nav-btn.active {
@@ -204,7 +230,6 @@
     }
 
     .nav-ic svg,
-    .icon-btn svg,
     .card-ic svg,
     .stat-ic svg {
       width: 20px;
@@ -216,24 +241,36 @@
       stroke-linejoin: round;
     }
 
+    .nav-label {
+      overflow: hidden;
+    }
+
     .sidebar-footer {
       padding: 14px 14px 16px;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 6px;
+      min-width: 264px;
     }
 
     .sidebar-link {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
+      width: 100%;
       padding: 9px 12px;
+      border: none;
       border-radius: 10px;
+      background: transparent;
       color: #aab6dd;
-      font-size: 0.85rem;
+      font-family: inherit;
+      font-size: 0.86rem;
       font-weight: 600;
-      transition: background 0.15s ease, color 0.15s ease;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
     }
 
     .sidebar-link:hover {
@@ -241,9 +278,14 @@
       color: #ffffff;
     }
 
+    .sidebar-link:active {
+      transform: translateY(1px);
+    }
+
     .sidebar-link svg {
       width: 17px;
       height: 17px;
+      flex: none;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -251,16 +293,26 @@
       stroke-linejoin: round;
     }
 
+    .sidebar-link.danger {
+      color: #fda4af;
+    }
+
+    .sidebar-link.danger:hover {
+      background: rgba(248, 113, 113, 0.14);
+      color: #fecaca;
+    }
+
     .sidebar-overlay {
       display: none;
     }
 
-    /* ===== Main ===== */
+    /* ===== Speeding layout ===== */
     .main {
       margin-left: 264px;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      transition: margin-left 0.28s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     .topbar {
@@ -275,6 +327,7 @@
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .topbar-gap {
@@ -289,6 +342,40 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      transition: color 0.25s ease;
+    }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+    }
+
+    .topbar-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .topbar-pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .topbar-pill .dot.ok {
+      background: var(--success);
+      box-shadow: 0 0 0 4px var(--success-soft);
     }
 
     .icon-btn {
@@ -303,7 +390,8 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease,
+        border-color 0.2s ease;
     }
 
     .icon-btn:hover {
@@ -318,15 +406,11 @@
     .icon-btn svg {
       width: 19px;
       height: 19px;
-    }
-
-    .icon-btn.tiny {
-      width: 34px;
-      height: 34px;
-    }
-
-    #sidebarToggle {
-      display: none;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .content {
@@ -334,6 +418,59 @@
       max-width: 1500px;
       margin: 0 auto;
       padding: 26px;
+    }
+
+    /* ===== Collapsed sidebar (desktop icons rail) ===== */
+    @media (min-width: 1001px) {
+      body.sidebar-collapsed .sidebar {
+        width: 78px;
+      }
+
+      body.sidebar-collapsed .main {
+        margin-left: 78px;
+      }
+
+      body.sidebar-collapsed .sidebar-brand {
+        justify-content: center;
+        padding: 18px 10px 14px;
+      }
+
+      body.sidebar-collapsed .brand-text {
+        display: none;
+      }
+
+      body.sidebar-collapsed .sidebar-nav {
+        align-items: center;
+        padding: 8px 8px;
+      }
+
+      body.sidebar-collapsed .sidebar-nav-btn {
+        justify-content: center;
+        padding: 10px;
+      }
+
+      body.sidebar-collapsed .nav-label {
+        display: none;
+      }
+
+      body.sidebar-collapsed .sidebar-nav-btn.active::before {
+        display: none;
+      }
+
+      body.sidebar-collapsed .sidebar-footer {
+        align-items: center;
+        padding: 12px 8px 14px;
+      }
+
+      body.sidebar-collapsed .sidebar-link {
+        justify-content: center;
+        padding: 9px;
+        width: 44px;
+      }
+
+      body.sidebar-collapsed .link-label {
+        display: none;
+      }
     }
 
     /* ===== Section pages ===== */
@@ -365,6 +502,14 @@
       box-shadow: var(--shadow-sm);
       padding: 22px 24px;
       margin-bottom: 22px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease,
+        background-color 0.25s ease;
+    }
+
+    .card-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+      border-color: var(--border-strong);
     }
 
     .card-head {
@@ -384,6 +529,7 @@
       justify-content: center;
       background: var(--primary-soft);
       color: var(--primary);
+      transition: background-color 0.25s ease;
     }
 
     .card-ic svg {
@@ -421,7 +567,8 @@
       background: var(--btn-grad);
       color: #ffffff;
       box-shadow: var(--shadow-sm);
-      transition: transform 0.12s ease, box-shadow 0.2s ease, filter 0.2s ease, background 0.2s ease;
+      transition: transform 0.12s ease, box-shadow 0.2s ease, filter 0.2s ease,
+        background 0.2s ease, border-color 0.2s ease;
     }
 
     .btn-admin:hover:not(:disabled) {
@@ -501,7 +648,8 @@
       color: var(--text);
       background: var(--surface);
       outline: none;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease,
+        background-color 0.25s ease, color 0.25s ease;
     }
 
     input[type="text"]:focus,
@@ -533,7 +681,6 @@
 
     input[type="file"]::file-selector-button:hover {
       background: var(--primary-soft);
-      
     }
 
     select {
@@ -582,6 +729,13 @@
       font-weight: 600;
     }
 
+    .subtitle {
+      margin: 18px 0 8px;
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
     .gate-pill {
       display: inline-flex;
       align-items: center;
@@ -594,6 +748,7 @@
       background: var(--surface-2);
       color: var(--text);
       margin: 6px 0 4px;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .gate-pill .dot {
@@ -601,6 +756,7 @@
       height: 9px;
       border-radius: 50%;
       background: var(--danger);
+      transition: background 0.25s ease, box-shadow 0.25s ease;
     }
 
     .gate-pill .dot.ok {
@@ -615,6 +771,7 @@
       border-radius: 12px;
       background: var(--surface);
       width: 100%;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .table-scroll table {
@@ -644,6 +801,10 @@
 
     .table-scroll tbody tr:last-child td {
       border-bottom: none;
+    }
+
+    .table-scroll tbody tr {
+      transition: background-color 0.12s ease;
     }
 
     .table-scroll tbody tr:hover td {
@@ -950,11 +1111,15 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.12s ease, color 0.12s ease;
+      transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
     }
 
     .grade-btn:hover:not(:disabled) {
       background: var(--primary-soft);
+    }
+
+    .grade-btn:active:not(:disabled) {
+      transform: translateY(1px);
     }
 
     .grade-btn:disabled {
@@ -1058,11 +1223,15 @@
       font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.12s ease;
+      transition: background 0.12s ease, transform 0.1s ease;
     }
 
     .details-btn:hover {
       background: var(--primary-soft);
+    }
+
+    .details-btn:active {
+      transform: translateY(1px);
     }
 
     .delete-btn {
@@ -1076,19 +1245,18 @@
       font-weight: 700;
       cursor: pointer;
       margin-left: 6px;
-      transition: background 0.12s ease;
+      transition: background 0.12s ease, transform 0.1s ease;
     }
 
     .delete-btn:hover {
-      background: var(--danger-soft);
       filter: brightness(0.96);
     }
 
-    /* ===== Active sessions ===== */
-    #activeSessionsTable tbody tr:hover td {
-      background: var(--row-hover);
+    .delete-btn:active {
+      transform: translateY(1px);
     }
 
+    /* ===== Active sessions ===== */
     .progress-bar {
       display: inline-block;
       width: 96px;
@@ -1136,11 +1304,15 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.12s ease;
+      transition: background 0.12s ease, transform 0.1s ease;
     }
 
     .end-session-btn:hover {
       filter: brightness(0.94);
+    }
+
+    .end-session-btn:active {
+      transform: translateY(1px);
     }
 
     .question-text-cell {
@@ -1256,6 +1428,14 @@
       display: flex;
       align-items: center;
       gap: 14px;
+      transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease,
+        background-color 0.25s ease;
+    }
+
+    .stat-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+      border-color: var(--border-strong);
     }
 
     .stat-ic {
@@ -1306,6 +1486,7 @@
       color: var(--text);
       font-variant-numeric: tabular-nums;
       line-height: 1.1;
+      transition: color 0.25s ease;
     }
 
     .gate-card {
@@ -1314,6 +1495,84 @@
       gap: 16px;
       flex-wrap: wrap;
       padding: 4px 0 0;
+    }
+
+    /* ===== Modal ===== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.55);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    .modal-overlay.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow-md);
+      padding: 26px 28px;
+      width: min(92vw, 420px);
+      transform: translateY(14px) scale(0.96);
+      transition: transform 0.24s cubic-bezier(0.34, 1.3, 0.64, 1),
+        background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .modal-overlay.open .modal {
+      transform: none;
+    }
+
+    .modal-ic {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+
+    .modal-ic svg {
+      width: 24px;
+      height: 24px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .modal h3 {
+      margin: 0 0 8px;
+      font-size: 1.12rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .modal p {
+      margin: 0 0 22px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
     }
 
     /* ===== Toast ===== */
@@ -1351,8 +1610,12 @@
     }
 
     @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
+      0%, 100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.7;
+      }
     }
 
     .updating {
@@ -1399,7 +1662,6 @@
     @media (max-width: 1000px) {
       .sidebar {
         transform: translateX(-100%);
-        transition: transform 0.25s ease;
       }
 
       body.sidebar-open .sidebar {
@@ -1425,10 +1687,7 @@
 
       .main {
         margin-left: 0;
-      }
-
-      #sidebarToggle {
-        display: inline-flex;
+        transition: none;
       }
 
       .content {
@@ -1439,6 +1698,10 @@
     @media (max-width: 760px) {
       .topbar {
         padding: 10px 14px;
+      }
+
+      .topbar-meta {
+        display: none;
       }
 
       .content {
@@ -1466,90 +1729,89 @@
   <aside class="sidebar" id="sidebarPanel">
     <div class="sidebar-brand">
       <img src="/images/logo.png" alt="Логотип ліцею" class="sidebar-logo" />
-      <div>
+      <div class="brand-text">
         <div class="brand-name">Ліцей №46</div>
         <div class="brand-sub">Пробний НМТ-2026</div>
       </div>
     </div>
 
     <nav class="sidebar-nav">
-      <button type="button" class="sidebar-nav-btn active" data-section="overview">
+      <button type="button" class="sidebar-nav-btn active" data-section="overview" title="Огляд">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         </span>
-        <span>Огляд</span>
+        <span class="nav-label">Огляд</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="exam-gate">
+      <button type="button" class="sidebar-nav-btn" data-section="exam-gate" title="Доступ учнів">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </span>
-        <span>Доступ учнів</span>
+        <span class="nav-label">Доступ учнів</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="sessions">
+      <button type="button" class="sidebar-nav-btn" data-section="sessions" title="Активні сесії">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><polyline points="4 10 8 10 10 7 14 14 16 10 20 10"/></svg>
         </span>
-        <span>Активні сесії</span>
+        <span class="nav-label">Активні сесії</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="import">
+      <button type="button" class="sidebar-nav-btn" data-section="import" title="Імпорт учнів">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         </span>
-        <span>Імпорт учнів</span>
+        <span class="nav-label">Імпорт учнів</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="students">
+      <button type="button" class="sidebar-nav-btn" data-section="students" title="Учні та акаунти">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </span>
-        <span>Учні та акаунти</span>
+        <span class="nav-label">Учні та акаунти</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="results">
+      <button type="button" class="sidebar-nav-btn" data-section="results" title="Результати">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
         </span>
-        <span>Результати</span>
+        <span class="nav-label">Результати</span>
       </button>
 
-      <button type="button" class="sidebar-nav-btn" data-section="tools">
+      <button type="button" class="sidebar-nav-btn" data-section="tools" title="Інструменти">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
         </span>
-        <span>Інструменти</span>
+        <span class="nav-label">Інструменти</span>
       </button>
     </nav>
 
     <div class="sidebar-footer">
-      <a href="/" class="sidebar-link">
+      <button type="button" class="sidebar-link" id="themeToggleBtn" title="Перемкнути тему">
+        <svg viewBox="0 0 24 24" data-theme-icon="dark"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span class="link-label">Тема</span>
+      </button>
+      <button type="button" class="sidebar-link danger" id="logoutBtn" title="Вийти">
         <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        <span>На головну</span>
-      </a>
+        <span class="link-label">Вихід</span>
+      </button>
     </div>
   </aside>
 
   <div class="main">
     <header class="topbar">
-      <button type="button" class="icon-btn" id="sidebarToggle" title="Меню" aria-label="Відкрити меню">
+      <button type="button" class="icon-btn" id="sidebarToggle" title="Згорнути / розгорнути меню" aria-label="Згорнути меню">
         <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       <h2 class="page-title" id="currentSectionTitle">Огляд</h2>
       <div class="topbar-gap"></div>
-      <button type="button" class="icon-btn" id="themeToggleBtn" title="Перемкнути тему" aria-label="Перемкнути тему">
-        <svg viewBox="0 0 24 24" data-theme-icon="dark">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
-      </button>
-      <a href="/" class="icon-btn" title="Вийти" aria-label="Вийти">
-        <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      </a>
+      <div class="topbar-meta">
+        <span class="topbar-pill"><span class="dot" data-exam-dot></span><span id="topbarExamStatus">Завантаження...</span></span>
+      </div>
     </header>
 
     <main class="content">
-      <!-- ===== Огляд ===== -->
+      <!-- Огляд -->
       <section id="section-overview" class="section-page active">
         <div class="stat-grid">
           <div class="stat-card">
@@ -1603,7 +1865,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card card-hover">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -1614,7 +1876,7 @@
             </div>
           </div>
           <div class="gate-card">
-            <span class="gate-pill" id="overviewGatePill"><span class="dot" id="overviewExamDot" data-exam-dot></span><span id="overviewExamStatus">Завантаження...</span></span>
+            <span class="gate-pill"><span class="dot" data-exam-dot></span><span id="overviewExamStatus">Завантаження...</span></span>
             <div class="btn-row" style="margin-top: 0;">
               <button type="button" class="btn-admin secondary small" data-goto="exam-gate">Керувати доступом</button>
               <button type="button" class="btn-admin secondary small" data-goto="sessions">Живі сесії</button>
@@ -1624,9 +1886,9 @@
         </div>
       </section>
 
-      <!-- ===== Доступ учнів ===== -->
+      <!-- Доступ учнів -->
       <section id="section-exam-gate" class="section-page">
-        <div class="card">
+        <div class="card card-hover">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -1639,7 +1901,7 @@
               </p>
             </div>
           </div>
-          <div class="gate-pill"><span class="dot" id="examGateDot" data-exam-dot></span><span id="examGateStatus">Завантаження...</span></div>
+          <div class="gate-pill"><span class="dot" data-exam-dot></span><span id="examGateStatus">Завантаження...</span></div>
           <div class="btn-row">
             <button type="button" id="examOpenBtn" class="btn-admin success">Відкрити тестування</button>
             <button type="button" id="examCloseBtn" class="btn-admin danger">Закрити тестування</button>
@@ -1647,7 +1909,7 @@
         </div>
       </section>
 
-      <!-- ===== Активні сесії ===== -->
+      <!-- Активні сесії -->
       <section id="section-sessions" class="section-page">
         <div class="card">
           <div class="card-head">
@@ -1690,7 +1952,7 @@
         </div>
       </section>
 
-      <!-- ===== Імпорт учнів ===== -->
+      <!-- Імпорт учнів -->
       <section id="section-import" class="section-page">
         <div class="card">
           <div class="card-head">
@@ -1701,8 +1963,8 @@
               <h3 class="card-title">Імпорт учнів (CSV / Excel)</h3>
               <p class="card-desc">
                 Завантажте файл з колонками: <strong>fullName</strong>, <strong>className</strong>, <strong>electiveSubject</strong>
-                (роздільник — кома або крапка з комою). Для Excel збережіть аркуш як CSV або використайте .xlsx — таблицю буде прочитано з першого аркуша.
-                Якщо логін/пароль не вказані, вони генеруються автоматично.
+                (роздільник — кома або крапка з комою). Для Excel збережіть аркуш як CSV або використайте .xlsx —
+                таблицю буде прочитано з першого аркуша. Якщо логін/пароль не вказані, вони генеруються автоматично.
               </p>
             </div>
           </div>
@@ -1719,7 +1981,7 @@
             <div id="importPreview" class="import-preview"></div>
           </div>
           <div id="importResultWrap" class="hidden">
-            <h3 style="margin: 18px 0 8px; font-size: 1rem; color: var(--text);">Створені облікові записи (збережіть паролі)</h3>
+            <h3 class="subtitle">Створені облікові записи (збережіть паролі)</h3>
             <div class="import-table-wrap">
               <table>
                 <thead>
@@ -1739,7 +2001,7 @@
         </div>
       </section>
 
-      <!-- ===== Учні та акаунти ===== -->
+      <!-- Учні та акаунти -->
       <section id="section-students" class="section-page">
         <div class="card">
           <div class="card-head">
@@ -1775,7 +2037,7 @@
         </div>
       </section>
 
-      <!-- ===== Результати тестування ===== -->
+      <!-- Результати тестування -->
       <section id="section-results" class="section-page">
         <div class="card">
           <div class="card-head">
@@ -1788,7 +2050,7 @@
             </div>
           </div>
           <div class="btn-row">
-            <div class="results-view-switch btn-row" style="margin-top: 0;">
+            <div class="results-view-switch" style="display: flex; gap: 8px;">
               <button type="button" id="resultsViewNewBtn" class="btn-admin active">Нова версія</button>
               <button type="button" id="resultsViewOldBtn" class="btn-admin secondary">Стара версія</button>
             </div>
@@ -1814,9 +2076,9 @@
         </div>
       </section>
 
-      <!-- ===== Інструменти ===== -->
+      <!-- Інструменти -->
       <section id="section-tools" class="section-page">
-        <div class="card">
+        <div class="card card-hover">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
@@ -1846,7 +2108,7 @@
           <div id="questionFixStatus" class="status-line"></div>
         </div>
 
-        <div class="card">
+        <div class="card card-hover">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -1864,6 +2126,20 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="modal-overlay" id="logoutModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="logoutModalTitle">
+      <div class="modal-ic">
+        <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </div>
+      <h3 id="logoutModalTitle">Вийти з адмін-панелі?</h3>
+      <p>Ви впевнені, що хочете вийти з адмін-панелі? Після виходу ви повернетеся на сторінку входу.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-admin secondary" id="logoutCancelBtn">Скасувати</button>
+        <button type="button" class="btn-admin danger" id="logoutConfirmBtn">Так, вийти</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>

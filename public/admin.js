@@ -1068,6 +1068,10 @@ async function loadExamGate() {
     if (overviewExamStatus) {
       overviewExamStatus.textContent = open ? "Тестування відкрите" : "Тестування закрите";
     }
+    const topbarExamStatus = document.getElementById("topbarExamStatus");
+    if (topbarExamStatus) {
+      topbarExamStatus.textContent = open ? "Тестування відкрите" : "Тестування закрите";
+    }
     document.querySelectorAll("[data-exam-dot]").forEach((dot) => {
       dot.classList.toggle("ok", !!open);
     });
@@ -1356,7 +1360,7 @@ function updateOverviewStats() {
   });
 }
 
-// ===== Навігація розділів =====
+// ===== Навігація розділів (якорі) =====
 const SECTION_TITLES = {
   overview: "Огляд",
   "exam-gate": "Доступ учнів",
@@ -1367,7 +1371,13 @@ const SECTION_TITLES = {
   tools: "Інструменти",
 };
 
-function navigateToSection(sectionName) {
+function sectionFromHash() {
+  const raw = String(location.hash || "").replace(/^#\/?/, "").trim();
+  if (document.getElementById("section-" + raw)) return raw;
+  return "overview";
+}
+
+function showSection(sectionName) {
   document.querySelectorAll(".section-page").forEach((s) => {
     s.classList.toggle("active", s.id === "section-" + sectionName);
   });
@@ -1381,6 +1391,25 @@ function navigateToSection(sectionName) {
   if (title) title.textContent = SECTION_TITLES[sectionName] || "Огляд";
 }
 
+function navigateToSection(sectionName) {
+  if (!document.getElementById("section-" + sectionName)) return;
+  showSection(sectionName);
+  const target = "#" + sectionName;
+  if (location.hash !== target) {
+    try {
+      history.replaceState(null, "", target);
+    } catch (_) {
+      location.hash = target;
+    }
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+window.addEventListener("hashchange", () => {
+  closeSidebar();
+  showSection(sectionFromHash());
+});
+
 function openSidebar() {
   document.body.classList.add("sidebar-open");
 }
@@ -1389,7 +1418,32 @@ function closeSidebar() {
   document.body.classList.remove("sidebar-open");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+// ===== Сгортання сайдбару =====
+const SIDEBAR_KEY = "nmt-sidebar-collapsed";
+
+function applyCollapsedSidebar(collapsed) {
+  document.body.classList.toggle("sidebar-collapsed", collapsed);
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+  } catch (_) {}
+}
+
+function toggleSidebar() {
+  if (window.matchMedia("(max-width: 1000px)").matches) {
+    document.body.classList.toggle("sidebar-open");
+  } else {
+    applyCollapsedSidebar(!document.body.classList.contains("sidebar-collapsed"));
+  }
+}
+
+function initSidebar() {
+  let saved = false;
+  try {
+    saved = localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch (_) {}
+  const isDesktop = !window.matchMedia("(max-width: 1000px)").matches;
+  if (isDesktop && saved) applyCollapsedSidebar(true);
+
   document.querySelectorAll(".sidebar-nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       navigateToSection(btn.dataset.section);
@@ -1397,12 +1451,51 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
   document.querySelectorAll("[data-goto]").forEach((el) => {
-    el.addEventListener("click", () => navigateToSection(el.dataset.goto));
+    el.addEventListener("click", () => {
+      navigateToSection(el.dataset.goto || "");
+      closeSidebar();
+    });
   });
+
   const sidebarToggle = document.getElementById("sidebarToggle");
-  if (sidebarToggle) sidebarToggle.addEventListener("click", openSidebar);
+  if (sidebarToggle) sidebarToggle.addEventListener("click", toggleSidebar);
   const sidebarOverlay = document.getElementById("sidebarOverlay");
   if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
+}
+
+// ===== Модалка виходу =====
+const logoutModal = document.getElementById("logoutModal");
+const logoutBtn = document.getElementById("logoutBtn");
+const logoutCancelBtn = document.getElementById("logoutCancelBtn");
+const logoutConfirmBtn = document.getElementById("logoutConfirmBtn");
+
+function openLogoutModal() {
+  if (!logoutModal) return;
+  logoutModal.classList.add("open");
+}
+
+function closeLogoutModal() {
+  if (!logoutModal) return;
+  logoutModal.classList.remove("open");
+}
+
+logoutBtn?.addEventListener("click", openLogoutModal);
+logoutCancelBtn?.addEventListener("click", closeLogoutModal);
+if (logoutModal) {
+  logoutModal.addEventListener("click", (e) => {
+    if (e.target === logoutModal) closeLogoutModal();
+  });
+}
+logoutConfirmBtn?.addEventListener("click", () => {
+  try {
+    localStorage.removeItem("user");
+    localStorage.removeItem("currentSessionId");
+    localStorage.removeItem("currentBlock");
+  } catch (_) {}
+  window.location.href = "/";
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeLogoutModal();
 });
 
 // ===== Сповіщення =====
@@ -1434,6 +1527,7 @@ function getInitialTheme() {
 
 function applyAdminTheme(theme) {
   const root = document.documentElement;
+  root.classList.add("theme-anim");
   root.classList.toggle("dark", theme === "dark");
   root.classList.toggle("light", theme !== "dark");
   const icon = document.querySelector("#themeToggleBtn [data-theme-icon]");
@@ -1446,6 +1540,7 @@ function applyAdminTheme(theme) {
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch (_) {}
+  setTimeout(() => root.classList.remove("theme-anim"), 320);
 }
 
 function toggleAdminTheme() {
@@ -1456,4 +1551,6 @@ function toggleAdminTheme() {
 document.getElementById("themeToggleBtn")?.addEventListener("click", toggleAdminTheme);
 
 applyAdminTheme(getInitialTheme());
+initSidebar();
+showSection(sectionFromHash());
 
