@@ -503,7 +503,21 @@ exports.getAdminResults = async (req, res) => {
       .sort({ finishedAt: -1 })
       .lean();
 
-    const results = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s)));
+    const rows = await Promise.all(
+      sessions.map(async (session) => {
+        try {
+          return { row: await buildAdminRowFromSession(session) };
+        } catch (err) {
+          console.error(
+            "[getAdminResults] Failed to build session row",
+            session?._id?.toString?.() || "unknown",
+            err
+          );
+          return { row: null };
+        }
+      })
+    );
+    const results = rows.filter((item) => item.row).map((item) => item.row);
 
     res.json({
       success: true,
