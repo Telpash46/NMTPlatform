@@ -40,6 +40,8 @@ let allResults = [];
 let resultsSearchQuery = "";
 let activeSessions = [];
 let activeSessionsRefreshInterval = null;
+const statsLoaded = { results: false, students: false, active: false };
+let serverStats = null;
 
 function normalizeHeaderKey(k) {
   return String(k || "")
@@ -836,6 +838,7 @@ async function loadAdminResults() {
     }
 
     allResults = Array.isArray(data.results) ? data.results : [];
+    statsLoaded.results = true;
     const filtered = filterResults(allResults, resultsSearchQuery);
     statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
     renderTable(filtered);
@@ -999,6 +1002,7 @@ async function loadAdminStudents() {
       throw new Error(data.message || "Не вдалося отримати користувачів");
     }
     allStudents = Array.isArray(data.students) ? data.students : [];
+    statsLoaded.students = true;
     studentsStatus.textContent = `Користувачів: ${allStudents.length}`;
     renderStudentsTable(allStudents);
     updateOverviewStats();
@@ -1150,6 +1154,7 @@ function hidePreloader() {
 setLoaderProgress(12);
 
 // Інтерфейс показуємо одразу; дані підвантажуються паралельно і з'являються у своїх секціях.
+loadOverviewStats();
 const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
 bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
 // Таблиця користувачів — важка (паролі всіх учнів), вантажимо після основних даних
@@ -1276,6 +1281,7 @@ async function loadActiveSessions() {
     }
 
     activeSessions = Array.isArray(data.sessions) ? data.sessions : [];
+    statsLoaded.active = true;
     const count = data.count || 0;
 
     if (count === 0) {
@@ -1381,18 +1387,34 @@ function updateOverviewStats() {
   const results = Array.isArray(allResults) ? allResults : [];
   const annulled = results.filter((r) => isAnnulledStatus(r.status)).length;
   const finished = results.length - annulled;
+  // Значення зі списків мають пріоритет, поки вони не завантажились — беремо швидкі серверні лічильники
+  const s = serverStats || {};
   const map = {
-    students: Array.isArray(allStudents) ? allStudents.length : 0,
-    active: Array.isArray(activeSessions) ? activeSessions.length : 0,
-    results: results.length,
-    finished,
-    annulled,
+    students: statsLoaded.students ? allStudents.length : s.students,
+    active: statsLoaded.active ? activeSessions.length : s.active,
+    results: statsLoaded.results ? results.length : s.results,
+    finished: statsLoaded.results ? finished : s.finished,
+    annulled: statsLoaded.results ? annulled : s.annulled,
   };
   Object.keys(map).forEach((key) => {
+    if (map[key] == null) return;
     document.querySelectorAll(`[data-stat="${key}"]`).forEach((el) => {
       el.textContent = String(map[key]);
     });
   });
+}
+
+async function loadOverviewStats() {
+  try {
+    const res = await fetch("/admin/stats");
+    const data = await res.json();
+    if (res.ok && data.success && data.stats) {
+      serverStats = data.stats;
+      updateOverviewStats();
+    }
+  } catch (e) {
+    console.error("Помилка завантаження лічильників:", e);
+  }
 }
 
 // ===== Навігація розділів (якорі) =====

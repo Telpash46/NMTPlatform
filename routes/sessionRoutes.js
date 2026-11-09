@@ -32,6 +32,7 @@ const {
   getAdminActiveSessions,
   adminFinishActiveSession,
   adminSetTimer,
+  getAdminStats,
   exportAnswersXlsx,
 } = require("../controllers/adminController");
 
@@ -47,6 +48,7 @@ router.post("/finish-block1", finishBlock1);
 router.post("/start-block2", startBlock2);
 router.post("/report-fullscreen-exit", reportFullscreenExit);
 router.post("/update-elective-subject", updateUserElectiveSubject);
+router.get("/admin/stats", getAdminStats);
 router.get("/admin/results", getAdminResults);
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
