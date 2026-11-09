@@ -518,13 +518,23 @@ async function loadUsersMap(sessions) {
 /** GET /admin/results — розширені поля + сумісність зі старою таблицею */
 exports.getAdminResults = async (req, res) => {
   try {
-    const sessions = await Session.find({
+    const filter = {
       status: "finished",
       $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
-    })
-      .sort({ finishedAt: -1 })
-      .allowDiskUse(true)
-      .lean();
+    };
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
+    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+
+    let query = Session.find(filter)
+      .select("-adminReport.answers")
+      .sort({ finishedAt: -1, _id: -1 })
+      .allowDiskUse(true);
+    if (skip) query = query.skip(skip);
+    if (limit) query = query.limit(limit);
+    const [sessions, total] = await Promise.all([
+      query.lean(),
+      limit ? Session.countDocuments(filter) : Promise.resolve(null),
+    ]);
 
     const usersById = await loadUsersMap(sessions);
     const rows = await Promise.all(
@@ -546,6 +556,7 @@ exports.getAdminResults = async (req, res) => {
     res.json({
       success: true,
       results,
+      total: total != null ? total : results.length,
     });
   } catch (err) {
     console.error("[getAdminResults]", err);

@@ -37,6 +37,7 @@ const detailsSubjectFocusBySession = new Map();
 const expandedDetailsSessionIds = new Set();
 let resultsViewMode = "new";
 let allResults = [];
+let resultsLoadToken = 0;
 let resultsSearchQuery = "";
 let activeSessions = [];
 let activeSessionsRefreshInterval = null;
@@ -830,18 +831,48 @@ function renderTable(results) {
 
 async function loadAdminResults() {
   try {
-    const response = await fetch("/admin/results");
-    const data = await response.json();
+    // Поетапне завантаження: перша порція показується одразу, решта підтягується фоном
+    const token = ++resultsLoadToken;
+    const FIRST = 30;
+    const CHUNK = 100;
+    const fetchPage = async (skip, limit) => {
+      const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}`);
+      const data = await response.json();
+      if (!response.ok || data.success === false) {
+        throw new Error(data.message || "Не вдалося отримати результати");
+      }
+      return data;
+    };
 
-    if (!response.ok || data.success === false) {
-      throw new Error(data.message || "Не вдалося отримати результати");
+    const first = await fetchPage(0, FIRST);
+    if (token !== resultsLoadToken) return;
+    let loaded = Array.isArray(first.results) ? first.results : [];
+    const total = Number(first.total) || loaded.length;
+    allResults = loaded;
+    const paint = (partial) => {
+      const filtered = filterResults(allResults, resultsSearchQuery);
+      statusText.textContent = partial
+        ? `Завантажено ${allResults.length} з ${total}…`
+        : `Записів: ${filtered.length} з ${allResults.length}`;
+      renderTable(filtered);
+    };
+    paint(loaded.length < total);
+
+    let skip = FIRST;
+    while (loaded.length < total) {
+      const page = await fetchPage(skip, CHUNK);
+      if (token !== resultsLoadToken) return;
+      const rows = Array.isArray(page.results) ? page.results : [];
+      if (!rows.length) break;
+      loaded = loaded.concat(rows);
+      skip += CHUNK;
+      allResults = loaded;
+      // не перемальовуємо, поки адмін розгорнув деталі — щоб не збити його дії
+      if (!expandedDetailsSessionIds.size) paint(loaded.length < total);
     }
-
-    allResults = Array.isArray(data.results) ? data.results : [];
+    allResults = loaded;
     statsLoaded.results = true;
-    const filtered = filterResults(allResults, resultsSearchQuery);
-    statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
-    renderTable(filtered);
+    paint(false);
     updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження admin results:", error);
