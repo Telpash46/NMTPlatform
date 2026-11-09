@@ -421,11 +421,13 @@ async function applyScoringToSession(session, updatedAnswersObj) {
   };
 }
 
-async function buildAdminRowFromSession(s) {
+async function buildAdminRowFromSession(s, opts = {}) {
   const item = s.adminReport || {};
   const userId = item.userId ?? s.userId;
   let user = null;
-  if (userId && mongoose.isValidObjectId(String(userId))) {
+  if (opts.usersById) {
+    user = opts.usersById.get(String(userId)) || null;
+  } else if (userId && mongoose.isValidObjectId(String(userId))) {
     user = await User.findById(userId).lean();
   }
   const answersObj = getSessionAnswersObject(s);
@@ -495,8 +497,22 @@ async function buildAdminRowFromSession(s) {
     startedAt: item.startedAt || s.startedAt || null,
     status,
     subjectResults: item.subjectResults || s.subjectResults || {},
-    answers: Array.isArray(item.answers) ? item.answers : [],
+    answers: opts.omitAnswers ? [] : Array.isArray(item.answers) ? item.answers : [],
   };
+}
+
+/** Один запит замість N: користувачі для списку сесій. */
+async function loadUsersMap(sessions) {
+  const ids = new Set();
+  sessions.forEach((s) => {
+    const id = (s.adminReport && s.adminReport.userId) ?? s.userId;
+    if (id && mongoose.isValidObjectId(String(id))) ids.add(String(id));
+  });
+  if (!ids.size) return new Map();
+  const users = await User.find({ _id: { $in: [...ids] } })
+    .select("login surname name class electiveSubject")
+    .lean();
+  return new Map(users.map((u) => [String(u._id), u]));
 }
 
 /** GET /admin/results — розширені поля + сумісність зі старою таблицею */
@@ -510,10 +526,11 @@ exports.getAdminResults = async (req, res) => {
       .allowDiskUse(true)
       .lean();
 
+    const usersById = await loadUsersMap(sessions);
     const rows = await Promise.all(
       sessions.map(async (session) => {
         try {
-          return { row: await buildAdminRowFromSession(session) };
+          return { row: await buildAdminRowFromSession(session, { usersById, omitAnswers: true }) };
         } catch (err) {
           console.error(
             "[getAdminResults] Failed to build session row",
@@ -1117,7 +1134,8 @@ exports.exportResultsXlsx = async (req, res) => {
       .sort({ finishedAt: -1 })
       .lean();
 
-    const rows = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s)));
+    const usersById = await loadUsersMap(sessions);
+    const rows = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s, { usersById })));
 
     const exportRows = rows.map((r) => ({
       "ПІБ": r.fullName,

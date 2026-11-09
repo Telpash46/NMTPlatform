@@ -1122,7 +1122,7 @@ examCloseBtn?.addEventListener("click", async () => {
 // ===== Прелоадер: прогрес за фактом завантажених даних =====
 const PRELOADER_MIN_MS = 700;
 const preloaderStart = Date.now();
-const TOTAL_LOADER_STEPS = 4;
+const TOTAL_LOADER_STEPS = 3;
 let loaderSteps = 0;
 
 function setLoaderProgress(pct) {
@@ -1149,13 +1149,14 @@ function hidePreloader() {
 
 setLoaderProgress(12);
 
-const bootLoads = [loadExamGate(), loadAdminResults(), loadAdminStudents(), loadActiveSessions()];
+// Інтерфейс показуємо одразу; дані підвантажуються паралельно і з'являються у своїх секціях.
+const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
 bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
+// Таблиця користувачів — важка (паролі всіх учнів), вантажимо після основних даних
+Promise.allSettled(bootLoads).then(() => loadAdminStudents());
 
-Promise.allSettled(bootLoads).then(() => {
-  const wait = Math.max(0, PRELOADER_MIN_MS - (Date.now() - preloaderStart));
-  setTimeout(hidePreloader, wait);
-});
+// Прелоадер: лише поки є що малювати — не довше ~250 мс
+setTimeout(hidePreloader, 250);
 
 // ===== Active Sessions Real-time Support =====
 
