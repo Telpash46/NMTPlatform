@@ -598,6 +598,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const sessions = await Session.find({
       status: "active",
     })
+      .select("userId status currentBlock inBreak startedAt answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1 })
       .allowDiskUse(true)

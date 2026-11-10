@@ -1411,8 +1411,13 @@ async function finishActiveSession(sessionId) {
   }
 }
 
+let activeSessionsInFlight = false;
+
 async function loadActiveSessions() {
   if (!activeSessionsStatus) return;
+  // не накладаємо запити один на одного і не опитуємо у фоновій вкладці
+  if (activeSessionsInFlight || document.hidden) return;
+  activeSessionsInFlight = true;
 
   try {
     const response = await fetch("/admin/active-sessions");
@@ -1438,6 +1443,8 @@ async function loadActiveSessions() {
     console.error("Помилка завантаження активних сесій:", error);
     activeSessionsStatus.textContent = "Помилка завантаження активних сесій.";
     if (activeSessionsBody) activeSessionsBody.innerHTML = "";
+  } finally {
+    activeSessionsInFlight = false;
   }
 }
 
@@ -1448,10 +1455,10 @@ function startAutoRefresh() {
     activeSessionsRefreshInterval = null;
   }
 
-  // Set up new interval (3 seconds)
+  // Інтервал 10 с (раніше 3 с перевантажував БД)
   activeSessionsRefreshInterval = setInterval(() => {
     loadActiveSessions();
-  }, 3000);
+  }, 10000);
 
   // Load immediately
   loadActiveSessions();
