@@ -730,7 +730,8 @@ exports.startSession = async (req, res) => {
       currentBlock: 1,
       answers: new Map(),
       variant: testVariant,
-      periodId: user.periodId || (await require("../helpers/periods").getCurrentPeriodId()),
+      // нова сесія належить поточному періоду (іспит, що проходить зараз), а не періоду старого акаунта
+      periodId: (await require("../helpers/periods").getCurrentPeriodId()) || user.periodId,
     };
 
     if (!isServiceAccountUser(user)) {

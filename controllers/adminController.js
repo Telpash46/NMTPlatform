@@ -756,9 +756,8 @@ exports.getAdminResults = async (req, res) => {
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
-    const activePeriodId = periodFromReq(req);
+    // активні сесії показуємо всі — це те, що відбувається прямо зараз, незалежно від вибраного періоду
     const activeFilter = {
-      ...(activePeriodId ? { periodId: activePeriodId } : {}),
       status: "active",
       startedAt: { $gt: new Date(Date.now() - MAX_SESSION_HOURS * 3600 * 1000) },
     };

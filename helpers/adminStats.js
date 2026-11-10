@@ -67,7 +67,7 @@ async function computeStats(periodId) {
       isActive: { $ne: false },
       $or: [{ role: { $exists: false } }, { role: "student" }],
     }),
-    Session.countDocuments({ ...scope, status: "active" }),
+    Session.countDocuments({ status: "active" }), // активні сесії — «наживо», незалежно від вибраного періоду
     Session.countDocuments(resultsFilter),
     Session.countDocuments({ ...resultsFilter, annulled: true }),
   ]);

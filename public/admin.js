@@ -2826,7 +2826,7 @@ const ACTIVE_FIRST = 10;
 const ACTIVE_CHUNK = 25;
 
 async function fetchActivePage(skip, limit) {
-  const response = await fetch(withPeriod(`/admin/active-sessions?limit=${limit}&skip=${skip}`));
+  const response = await fetch(`/admin/active-sessions?limit=${limit}&skip=${skip}`);
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати активні сесії");
