@@ -2480,6 +2480,61 @@
     @keyframes row-flash { 0% { background: var(--primary-soft); } 100% { background: transparent; } }
     tr.row-leave td { opacity: 0; transition: opacity 0.3s ease; }
     #activeSessionsBody .progress-fill { transition: width 0.5s ease; }
+
+    /* ===== Комп'ютери ===== */
+    .pc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 6px 0 14px; }
+    .pc-stat { padding: 12px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+    .pc-stat span { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .pc-stat b { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+    .pc-stat.ok b { color: var(--success); }
+    .pc-stat.test b { color: var(--primary); }
+    .pc-stat.bad b { color: var(--danger); }
+    .pc-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .pc-toolbar select, .pc-new {
+      height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem;
+    }
+    .pc-new { width: 120px; }
+    .pc-new.wide { width: 220px; }
+    .pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+    .pc-card {
+      border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+      box-shadow: var(--shadow-sm); border-top: 4px solid var(--border-strong);
+      transition: box-shadow 0.15s ease, transform 0.1s ease;
+    }
+    .pc-card:hover { box-shadow: var(--shadow-md); }
+    .pc-online { border-top-color: var(--success); }
+    .pc-test { border-top-color: var(--primary); }
+    .pc-blocked { border-top-color: var(--danger); background: linear-gradient(180deg, var(--danger-soft), var(--surface) 55%); }
+    .pc-offline { opacity: 0.85; }
+    .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .pc-num { font-size: 2rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    .pc-num::before { content: "ПК "; font-size: 0.8rem; font-weight: 800; color: var(--text-muted); }
+    .pc-state { font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+    .pc-state-online { color: var(--success); background: var(--success-soft); }
+    .pc-state-test { color: var(--primary); background: var(--primary-soft); }
+    .pc-state-blocked { color: var(--danger); background: var(--danger-soft); }
+    .pc-state-offline { color: var(--text-muted); background: var(--surface-3); }
+    .pc-who { display: flex; flex-direction: column; gap: 2px; min-height: 36px; }
+    .pc-who strong { font-size: 0.95rem; overflow-wrap: anywhere; }
+    .pc-who span { font-size: 0.8rem; color: var(--text-muted); }
+    .pc-who.muted strong { color: var(--text-muted); font-weight: 600; }
+    .pc-prog { display: flex; flex-direction: column; gap: 4px; }
+    .pc-prog .progress-bar { width: 100%; }
+    .pc-prog > span { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .pc-note { font-size: 0.82rem; padding: 6px 10px; border-radius: 10px; background: var(--warning-soft); color: var(--text); overflow-wrap: anywhere; }
+    .pc-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--text-muted); }
+    .pc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+    .pc-act {
+      height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer;
+    }
+    .pc-act:hover { background: var(--surface-3); }
+    .pc-act-bad { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+    .pc-act-ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
+    .pc-act-del { margin-left: auto; }
+    @media (max-width: 560px) { .pc-grid { grid-template-columns: 1fr; } .pc-new, .pc-new.wide { flex: 1 1 120px; width: auto; } }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2550,6 +2605,12 @@
         <span class="nav-label">Результати</span>
       </button>
 
+      <button type="button" class="sidebar-nav-btn" data-section="computers" title="Комп'ютери">
+        <span class="nav-ic">
+          <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        </span>
+        <span class="nav-label">Комп'ютери</span>
+      </button>
       <button type="button" class="sidebar-nav-btn" data-section="tools" title="Інструменти">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
@@ -2717,6 +2778,7 @@
                   <th>Логін</th>
                   <th>ПІБ</th>
                   <th>Клас</th>
+                  <th>ПК</th>
                   <th>Предмет</th>
                   <th>Блок</th>
                   <th>Прогрес</th>
@@ -2898,6 +2960,40 @@
         </div>
       </section>
 
+      <!-- Комп'ютери -->
+      <section id="section-computers" class="section-page">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-ic">
+              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title">Комп'ютери кабінету</h3>
+              <p class="card-desc">Номер комп'ютера вводиться на сторінці входу й запам'ятовується в браузері. Тут видно, хто за яким комп'ютером, і можна керувати доступом.</p>
+            </div>
+          </div>
+          <div class="pc-stats" id="pcStats"></div>
+          <div class="pc-toolbar">
+            <div class="search-input">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="pcSearch" placeholder="Пошук: номер, ПІБ, логін, нотатка" autocomplete="off" />
+            </div>
+            <select id="pcFilter" aria-label="Фільтр">
+              <option value="">Усі комп'ютери</option>
+              <option value="online">На зв'язку</option>
+              <option value="test">Проходять тест</option>
+              <option value="blocked">Заблоковані</option>
+              <option value="offline">Не на зв'язку</option>
+            </select>
+            <input type="text" id="pcNewNumber" class="pc-new" placeholder="№ нового ПК" maxlength="12" autocomplete="off" />
+            <input type="text" id="pcNewNote" class="pc-new wide" placeholder="Нотатка (необов'язково)" maxlength="200" autocomplete="off" />
+            <button type="button" id="pcAddBtn" class="btn-admin">Додати</button>
+          </div>
+          <div id="pcStatus" class="status-line">Завантаження...</div>
+          <div id="pcGrid" class="pc-grid"></div>
+        </div>
+      </section>
+
       <!-- Інструменти -->
       <section id="section-tools" class="section-page">
         <div class="card card-hover">
@@ -3000,6 +3096,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261014-active"></script>
+  <script defer src="/admin.js?v=20261016-pc"></script>
 </body>
 </html>

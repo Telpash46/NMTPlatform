@@ -416,6 +416,13 @@ var studentId;
           electiveSubject: slug,
           variant,
           ...(isServiceTestAccount() ? {} : { accessCode: stage1AccessCode }),
+          computerNumber: (function () {
+            try {
+              return localStorage.getItem("nmt-computer") || "";
+            } catch (_) {
+              return "";
+            }
+          })(),
         }),
       });
       const data = await res.json();
@@ -2584,12 +2591,53 @@ var studentId;
     }
   }
 
+  /* ---------- номер комп'ютера: пінг і блокування ---------- */
+  let pcPingStarted = false;
+
+  function showComputerBlocked() {
+    if (document.getElementById("pcBlockedOverlay")) return;
+    const o = document.createElement("div");
+    o.id = "pcBlockedOverlay";
+    o.style.cssText =
+      "position:fixed;inset:0;z-index:99999;background:rgba(15,28,70,.92);display:flex;align-items:center;justify-content:center;padding:20px;";
+    o.innerHTML =
+      '<div style="background:#fff;border-radius:20px;padding:30px 26px;max-width:420px;text-align:center;border-top:6px solid #c62828;font-family:Segoe UI,Arial,sans-serif">' +
+      '<div style="font-size:2.6rem">🔒</div><h2 style="margin:8px 0;color:#1f3c88">Комп\'ютер заблоковано</h2>' +
+      '<p style="color:#54627f;line-height:1.5;margin:0">Цей комп\'ютер заблоковано адміністратором. Зверніться до організатора.</p></div>';
+    document.body.appendChild(o);
+  }
+
+  function startComputerPing() {
+    if (pcPingStarted) return;
+    pcPingStarted = true;
+    const send = async () => {
+      let n = "";
+      try {
+        n = localStorage.getItem("nmt-computer") || "";
+      } catch (_) {}
+      if (!n) return;
+      try {
+        const r = await fetch("/computer/ping", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ number: n, page: "test", sessionId }),
+        });
+        const d = await r.json();
+        if (d && d.blocked) showComputerBlocked();
+        else document.getElementById("pcBlockedOverlay")?.remove();
+      } catch (_) {}
+    };
+    send();
+    setInterval(send, 30000);
+  }
+
   function startTimerDisplay() {
     if (timerInterval) clearInterval(timerInterval);
     clearStudentResync();
     tickTimer();
     timerInterval = setInterval(tickTimer, 1000);
     startStudentRealtime();
+    startComputerPing();
     if (timerMode === "student" && timerPhase !== "break") {
       let resyncTick = 0;
       studentTimerResyncId = setInterval(() => {

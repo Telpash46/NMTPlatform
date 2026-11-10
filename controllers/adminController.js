@@ -515,6 +515,7 @@ async function buildAdminRowFromSession(s, opts = {}) {
   return {
     sessionId: item.sessionId ?? s._id.toString(),
     periodId: s.periodId ? String(s.periodId) : "",
+    computerNumber: s.computerNumber || "",
     userId: userId != null ? String(userId) : "",
     login: user?.login || "—",
     fullName,
@@ -764,7 +765,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question")
+      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -805,6 +806,7 @@ exports.getAdminActiveSessions = async (req, res) => {
           sessionId: s._id.toString(),
           userId: s.userId?._id?.toString() || String(s.userId),
           login: user.login || "—",
+          computerNumber: s.computerNumber || "",
           fullName: `${user.surname || ""} ${user.name || ""}`.trim() || "—",
           className: user.class || "—",
           electiveSubject: user.electiveSubject || "—",
@@ -1913,7 +1915,7 @@ exports.bulkDeleteStudents = async (req, res) => {
 const LITE_COLS = [
   "sessionId", "periodId", "fullName", "className", "login", "variant", "electiveSubject",
   "ukrScore", "ukrMax", "mathScore", "mathMax", "historyScore", "historyMax", "electiveScore", "electiveMax",
-  "totalScore", "totalMax", "reviewed", "reviewTotal", "finishedAt", "startedAt", "annulled", "status",
+  "totalScore", "totalMax", "reviewed", "reviewTotal", "finishedAt", "startedAt", "annulled", "status", "computerNumber",
 ];
 
 exports.getAdminResultsLite = async (req, res) => {
@@ -1933,7 +1935,7 @@ exports.getAdminResultsLite = async (req, res) => {
       { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } },
       {
         $project: {
-          userId: 1, periodId: 1, variant: 1, annulled: 1, status: 1, startedAt: 1, finishedAt: 1,
+          userId: 1, periodId: 1, variant: 1, annulled: 1, status: 1, startedAt: 1, finishedAt: 1, computerNumber: 1,
           scores: 1, maxScores: 1, manualReview: 1, questionsCount: 1,
           "scoringBreakdown.totalScore": 1, "scoringBreakdown.maxScore": 1,
           "adminReport.userId": 1, "adminReport.surname": 1, "adminReport.name": 1, "adminReport.class": 1,
@@ -1963,7 +1965,7 @@ exports.getAdminResultsLite = async (req, res) => {
       r.ukrScore, r.ukrMaxScore, r.mathScore, r.mathMaxScore, r.historyScore, r.historyMaxScore,
       r.electiveScore, r.electiveMaxScore, r.totalScore, r.totalMaxScore,
       r.manualReviewedCount, r.manualReviewTotal, ms(r.finishedAt), ms(r.startedAt),
-      /анульовано/i.test(String(r.status || "")) ? 1 : 0, r.status,
+      /анульовано/i.test(String(r.status || "")) ? 1 : 0, r.status, r.computerNumber || "",
     ]);
     res.json({ success: true, cols: LITE_COLS, rows, total: rows.length, ms: Date.now() - t0 });
   } catch (err) {

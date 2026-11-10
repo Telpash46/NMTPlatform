@@ -852,6 +852,7 @@ function expandLiteRow(cols, row) {
     finishedAt: iso(o.finishedAt),
     startedAt: iso(o.startedAt),
     status: o.status,
+    computerNumber: o.computerNumber || "",
     annulled: !!o.annulled,
     subjectResults: {},
     _finishedMs: o.finishedAt || 0,
@@ -1948,6 +1949,7 @@ function renderStudentDialogHeader(report) {
         <div class="stu-chips">
           ${sessionStatusBadge(report.status || "—")}
           <span class="chip">Варіант ${d.variant}</span>
+          ${report.computerNumber ? `<span class="chip chip-soft">🖥️ ПК № ${escapeCell(report.computerNumber)}</span>` : ""}
           ${report.electiveSubject && report.electiveSubject !== "—" ? `<span class="chip">${escapeCell(report.electiveSubject)}</span>` : ""}
           ${period ? `<span class="chip chip-soft">${escapeCell(period.year)} · ${escapeCell(period.name)}</span>` : ""}
         </div>
@@ -2363,6 +2365,200 @@ document.addEventListener("change", (e) => {
   }
 });
 
+// ===== Комп'ютери кабінету =====
+let pcList = [];
+let pcLoading = false;
+let pcTimer = null;
+let pcRefreshTimer = null;
+
+const pcGrid = document.getElementById("pcGrid");
+const pcStatus = document.getElementById("pcStatus");
+const pcStatsBox = document.getElementById("pcStats");
+
+function pcAgo(iso) {
+  if (!iso) return "ніколи";
+  const diff = Math.max(0, Date.now() - new Date(iso).getTime());
+  const s = Math.floor(diff / 1000);
+  if (s < 10) return "щойно";
+  if (s < 60) return `${s} с тому`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} хв тому`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} год тому`;
+  return `${Math.floor(h / 24)} дн тому`;
+}
+
+function pcBrowser(ua) {
+  const s = String(ua || "");
+  if (!s) return "—";
+  const os = /Windows/i.test(s) ? "Windows" : /Android/i.test(s) ? "Android" : /Mac OS/i.test(s) ? "macOS" : /Linux/i.test(s) ? "Linux" : "";
+  const br = /Edg\//.test(s) ? "Edge" : /OPR\//.test(s) ? "Opera" : /Chrome\//.test(s) ? "Chrome" : /Firefox\//.test(s) ? "Firefox" : /Safari\//.test(s) ? "Safari" : "";
+  return [br, os].filter(Boolean).join(" · ") || "—";
+}
+
+function pcState(c) {
+  if (c.blocked) return "blocked";
+  if (c.session) return "test";
+  return c.online ? "online" : "offline";
+}
+
+const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", online: "На зв’язку", offline: "Не на зв’язку" };
+
+function pcFiltered() {
+  const q = String(document.getElementById("pcSearch")?.value || "").trim().toLowerCase();
+  const f = String(document.getElementById("pcFilter")?.value || "");
+  return pcList.filter((c) => {
+    const st = pcState(c);
+    if (f === "online" && !(c.online || c.session)) return false;
+    if (f === "test" && st !== "test") return false;
+    if (f === "blocked" && !c.blocked) return false;
+    if (f === "offline" && (c.online || c.session)) return false;
+    if (q) {
+      const hay = `${c.number} ${c.note} ${c.lastLogin} ${c.lastUserName} ${c.session ? c.session.fullName + " " + c.session.login : ""}`.toLowerCase();
+      if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
+    }
+    return true;
+  });
+}
+
+function renderComputers() {
+  if (!pcGrid) return;
+  const total = pcList.length;
+  const online = pcList.filter((c) => c.online || c.session).length;
+  const inTest = pcList.filter((c) => c.session).length;
+  const blocked = pcList.filter((c) => c.blocked).length;
+  if (pcStatsBox) {
+    pcStatsBox.innerHTML = `
+      <div class="pc-stat"><span>Усього</span><b>${total}</b></div>
+      <div class="pc-stat ok"><span>На зв’язку</span><b>${online}</b></div>
+      <div class="pc-stat test"><span>Проходять тест</span><b>${inTest}</b></div>
+      <div class="pc-stat bad"><span>Заблоковані</span><b>${blocked}</b></div>`;
+  }
+  const list = pcFiltered();
+  if (pcStatus) pcStatus.textContent = total ? `Показано: ${list.length} з ${total}` : "Комп’ютерів ще немає. Вони з’являться, коли учні введуть номер на сторінці входу.";
+  pcGrid.innerHTML = list
+    .map((c) => {
+      const st = pcState(c);
+      const s = c.session;
+      const pct = s ? s.progress : 0;
+      const who = s
+        ? `<div class="pc-who"><strong>${escapeCell(s.fullName || s.login)}</strong><span>${escapeCell(s.className || "")} · ${escapeCell(s.login)}</span></div>
+           <div class="pc-prog"><div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 12 ? pct + "%" : ""}</div></div><span>${s.answeredCount}/${s.totalQuestions} · блок ${s.currentBlock}${s.inBreak ? " · перерва" : ""}</span></div>`
+        : c.lastUserName || c.lastLogin
+        ? `<div class="pc-who muted"><strong>${escapeCell(c.lastUserName || c.lastLogin)}</strong><span>останній вхід · ${escapeCell(c.lastLogin)}</span></div>`
+        : `<div class="pc-who muted"><span>Ще ніхто не входив</span></div>`;
+      return `<article class="pc-card pc-${st}" data-id="${escapeCell(c.id)}">
+        <header class="pc-head">
+          <div class="pc-num">${escapeCell(c.number)}</div>
+          <span class="pc-state pc-state-${st}">${PC_STATE_LABEL[st]}</span>
+        </header>
+        ${who}
+        ${c.note ? `<div class="pc-note">📝 ${escapeCell(c.note)}</div>` : ""}
+        <div class="pc-meta">
+          <span title="Остання активність">⏱ ${escapeCell(pcAgo(c.lastSeenAt))}</span>
+          <span title="IP-адреса">🌐 ${escapeCell(c.lastIp || "—")}</span>
+          <span title="Браузер">💻 ${escapeCell(pcBrowser(c.lastUserAgent))}</span>
+        </div>
+        <div class="pc-actions">
+          <button type="button" class="pc-act ${c.blocked ? "pc-act-ok" : "pc-act-bad"}" data-act="block">${c.blocked ? "🔓 Розблокувати" : "🔒 Заблокувати"}</button>
+          <button type="button" class="pc-act" data-act="note">Нотатка</button>
+          ${s ? '<button type="button" class="pc-act" data-act="finish">Завершити сесію</button>' : ""}
+          <button type="button" class="pc-act" data-act="rename">№</button>
+          <button type="button" class="pc-act pc-act-del" data-act="delete" title="Видалити комп’ютер" aria-label="Видалити">🗑</button>
+        </div>
+      </article>`;
+    })
+    .join("");
+}
+
+async function loadComputers() {
+  if (pcLoading) return;
+  pcLoading = true;
+  try {
+    const res = await fetch("/admin/computers");
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати комп’ютери");
+    pcList = data.computers || [];
+    renderComputers();
+  } catch (e) {
+    console.error("Комп’ютери:", e);
+    if (pcStatus) pcStatus.textContent = "Помилка завантаження комп’ютерів.";
+  } finally {
+    pcLoading = false;
+  }
+}
+
+async function pcApi(url, method, body) {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+  return data;
+}
+
+pcGrid?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const card = btn.closest(".pc-card");
+  const c = pcList.find((x) => x.id === card?.dataset.id);
+  if (!c) return;
+  try {
+    const act = btn.dataset.act;
+    if (act === "block") {
+      if (!c.blocked && !window.confirm(`Заблокувати комп’ютер № ${c.number}? Вхід і тест з нього буде неможливий.`)) return;
+      await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "POST", { blocked: !c.blocked });
+    } else if (act === "note") {
+      const note = window.prompt(`Нотатка для комп’ютера № ${c.number}:`, c.note || "");
+      if (note === null) return;
+      await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "POST", { note });
+    } else if (act === "rename") {
+      const number = window.prompt("Новий номер комп’ютера (у записі адмінки; на самому ПК номер у браузері не зміниться):", c.number);
+      if (!number || number.trim() === c.number) return;
+      await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "POST", { number });
+    } else if (act === "finish" && c.session) {
+      if (!window.confirm(`Достроково завершити сесію учня ${c.session.fullName || c.session.login}?`)) return;
+      await pcApi(`/admin/active-sessions/${encodeURIComponent(c.session.sessionId)}/finish`, "POST", {});
+    } else if (act === "delete") {
+      if (!window.confirm(`Видалити комп’ютер № ${c.number} зі списку? Якщо за ним ще працюють, він з’явиться знову.`)) return;
+      await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "DELETE");
+    }
+    loadComputers();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+});
+
+document.getElementById("pcSearch")?.addEventListener("input", renderComputers);
+document.getElementById("pcFilter")?.addEventListener("change", renderComputers);
+
+document.getElementById("pcAddBtn")?.addEventListener("click", async () => {
+  const number = document.getElementById("pcNewNumber").value.trim();
+  const note = document.getElementById("pcNewNote").value.trim();
+  if (!number) return window.alert("Вкажіть номер комп’ютера.");
+  try {
+    await pcApi("/admin/computers", "POST", { number, note });
+    document.getElementById("pcNewNumber").value = "";
+    document.getElementById("pcNewNote").value = "";
+    loadComputers();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+});
+
+/** Оновлення вкладки: коли вона відкрита (раз на 10 с) і за подією WebSocket. */
+function schedulePcRefresh() {
+  clearTimeout(pcRefreshTimer);
+  pcRefreshTimer = setTimeout(loadComputers, 800);
+}
+
+function startComputersPolling() {
+  if (pcTimer) return;
+  pcTimer = setInterval(() => {
+    const active = document.getElementById("section-computers")?.classList.contains("active");
+    if (active && !document.hidden) loadComputers();
+  }, 10000);
+}
+startComputersPolling();
+
 // ===== Прогрес у реальному часі (WebSocket через Pusher Channels, безкоштовний план) =====
 let realtimeConnected = false;
 let realtimeStarted = false;
@@ -2393,6 +2589,8 @@ function applyProgressEvent(p, isNew) {
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 10 ? pct + "%" : ""}</div></div>
       <span style="font-size:0.8rem;margin-left:6px;">${p.answeredCount}/${p.totalQuestions}</span>`;
   }
+  const pc = cell(".c-pc");
+  if (pc && p.computerNumber) pc.textContent = "№ " + p.computerNumber;
   const blk = cell(".c-block");
   if (blk) blk.textContent = String(p.currentBlock || 1);
   const q = cell(".c-question");
@@ -2486,6 +2684,7 @@ async function startRealtime() {
     });
     const channel = pusher.subscribe(cfg.channel);
     channel.bind("progress", (p) => applyProgressEvent(p));
+    channel.bind("computer", () => schedulePcRefresh());
     channel.bind("finished", (p) => {
       removeActiveRow(p.sessionId);
       scheduleResultsRefresh(); // з'явився новий результат / змінились лічильники
@@ -2747,7 +2946,7 @@ function renderActiveSessionsTable(sessions, append = false) {
 
   if (!Array.isArray(sessions) || sessions.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="11" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
+    tr.innerHTML = `<td colspan="12" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
     activeSessionsBody.appendChild(tr);
     return;
   }
@@ -2781,6 +2980,7 @@ function renderActiveSessionsTable(sessions, append = false) {
       <td data-label="Логін">${escapeCell(session.login)}</td>
       <td data-label="ПІБ">${escapeCell(session.fullName)}</td>
       <td data-label="Клас">${escapeCell(session.className)}</td>
+      <td data-label="ПК" class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</td>
       <td data-label="Предмет">${escapeCell(session.electiveSubject)}</td>
       <td data-label="Блок" class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
       <td data-label="Прогрес" class="c-progress">${progressBar}</td>
@@ -3016,6 +3216,7 @@ const SECTION_TITLES = {
   import: "Імпорт учнів",
   students: "Учні та акаунти",
   results: "Результати тестування",
+  computers: "Комп'ютери",
   tools: "Інструменти",
 };
 
@@ -3030,6 +3231,7 @@ function showSection(sectionName) {
     s.classList.toggle("active", s.id === "section-" + sectionName);
   });
   if (typeof refreshBulkBar === "function") setTimeout(refreshBulkBar, 0);
+  if (sectionName === "computers" && typeof loadComputers === "function") loadComputers();
   if (sectionName === "students") setTimeout(() => typeof maybeLoadMoreStudents === "function" && maybeLoadMoreStudents(), 50);
   document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
     const isActive = b.dataset.section === sectionName;

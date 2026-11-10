@@ -32,6 +32,32 @@
     <p id="message"></p>
   </div>
 
-  <script src="/login.js"></script>
+
+  <!-- Номер комп'ютера: запитується при першому відкритті та запам'ятовується в браузері -->
+  <div id="computerModal" class="pc-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pcTitle">
+    <div class="pc-card">
+      <div class="pc-icon" aria-hidden="true">🖥️</div>
+      <h2 id="pcTitle">Номер комп'ютера</h2>
+      <p class="pc-text">Введіть номер вашого комп'ютера в кабінеті (він вказаний на наклейці). Це потрібно лише один раз.</p>
+      <input type="text" id="pcInput" class="pc-input" inputmode="text" maxlength="12" placeholder="Наприклад, 12" autocomplete="off" />
+      <p id="pcError" class="pc-error"></p>
+      <div class="pc-actions">
+        <button type="button" id="pcCancel" class="pc-btn pc-btn-ghost hidden">Скасувати</button>
+        <button type="button" id="pcSave" class="pc-btn">Зберегти</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Заблокований комп'ютер -->
+  <div id="computerBlocked" class="pc-modal pc-blocked hidden" role="alertdialog" aria-modal="true">
+    <div class="pc-card">
+      <div class="pc-icon" aria-hidden="true">🔒</div>
+      <h2>Комп'ютер заблоковано</h2>
+      <p class="pc-text">Цей комп'ютер заблоковано адміністратором. Зверніться до організатора.</p>
+    </div>
+  </div>
+
+  <button type="button" id="pcBadge" class="pc-badge hidden" title="Змінити номер комп'ютера"></button>
+  <script src="/login.js?v=20261016-pc"></script>
 </body>
 </html>

@@ -77,6 +77,7 @@ function buildProgressPayload(doc) {
     userId: doc.userId ? String(doc.userId._id || doc.userId) : "",
     status: doc.status,
     annulled: !!doc.annulled,
+    computerNumber: doc.computerNumber || "",
     currentBlock: Number(doc.currentBlock) || 1,
     inBreak: !!doc.inBreak,
     answeredCount: answered.size,
@@ -129,4 +130,9 @@ function emitToStudents(event, payload) {
   emit(event, payload, STUDENT_CHANNEL);
 }
 
-module.exports = { realtimeSessionPlugin, getPublicConfig, getStudentConfig, emitToStudents, publishSession };
+/** Подія для адмінки (канал admin-progress). */
+function emitToAdmin(event, payload) {
+  emit(event, payload, CHANNEL);
+}
+
+module.exports = { realtimeSessionPlugin, getPublicConfig, getStudentConfig, emitToStudents, emitToAdmin, publishSession };

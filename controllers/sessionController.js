@@ -652,6 +652,14 @@ exports.startSession = async (req, res) => {
     const { userId, electiveSubject, variant: variantBody, accessCode: accessCodeBody } = req.body;
     const testVariant = normalizeTestVariant(variantBody);
     const accessCode = String(accessCodeBody ?? "").trim();
+    const compHelpers = require("../helpers/computers");
+    const startComputerNumber = compHelpers.normalizeComputerNumber(req.body.computerNumber);
+    if (startComputerNumber && (await compHelpers.isComputerBlocked(startComputerNumber))) {
+      return res.status(403).json({
+        success: false,
+        message: `Комп'ютер № ${startComputerNumber} заблоковано адміністратором.`,
+      });
+    }
 
     if (!userId || !mongoose.isValidObjectId(String(userId))) {
       return res.status(400).json({
@@ -732,6 +740,7 @@ exports.startSession = async (req, res) => {
       variant: testVariant,
       // нова сесія належить поточному періоду (іспит, що проходить зараз), а не періоду старого акаунта
       periodId: (await require("../helpers/periods").getCurrentPeriodId()) || user.periodId,
+      computerNumber: startComputerNumber,
     };
 
     if (!isServiceAccountUser(user)) {
@@ -741,6 +750,17 @@ exports.startSession = async (req, res) => {
     }
 
     const session = await Session.create(sessionFields);
+    if (startComputerNumber) {
+      compHelpers
+        .touchComputer(startComputerNumber, req, {
+          lastPage: "test",
+          lastSessionId: String(session._id),
+          lastLogin: user.login || "",
+          lastUserName: `${user.surname || ""} ${user.name || ""}`.trim(),
+        })
+        .then(() => require("../helpers/realtime").emitToAdmin("computer", { number: startComputerNumber }))
+        .catch(() => {});
+    }
 
     console.log("Session created:", {
       variant: testVariant,

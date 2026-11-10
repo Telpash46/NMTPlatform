@@ -1,6 +1,7 @@
 /** Авторизація через колекцію User у MongoDB (не users.json). */
 const User = require("../models/User");
 const { getTestingOpen } = require("../helpers/examAccess");
+const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 
 const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
 
@@ -46,6 +47,22 @@ exports.login = async (req, res) => {
     if (user) {
       const roleRaw = user.role && String(user.role).trim() !== "" ? user.role : "student";
       const roleNorm = String(roleRaw).trim().toLowerCase();
+      const computerNumber = normalizeComputerNumber(req.body.computerNumber);
+      if (roleNorm === "student" && computerNumber) {
+        if (await isComputerBlocked(computerNumber)) {
+          return res.status(403).json({
+            success: false,
+            message: `Комп'ютер № ${computerNumber} заблоковано адміністратором. Зверніться до організатора.`,
+          });
+        }
+        touchComputer(computerNumber, req, {
+          lastPage: "login",
+          lastLogin: login,
+          lastUserName: `${user.surname || ""} ${user.name || ""}`.trim(),
+        })
+          .then(() => require("../helpers/realtime").emitToAdmin("computer", { number: computerNumber }))
+          .catch(() => {});
+      }
       if (roleNorm === "student") {
         const open = await getTestingOpen();
         if (!open) {
