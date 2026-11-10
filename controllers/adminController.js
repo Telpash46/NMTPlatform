@@ -1898,3 +1898,76 @@ exports.bulkDeleteStudents = async (req, res) => {
     res.status(500).json({ success: false, message: "Не вдалося видалити облікові записи" });
   }
 };
+
+/**
+ * GET /admin/results-lite — увесь список результатів періоду «чистими числами» в компактному вигляді.
+ * Кожен рядок — масив значень у порядку cols. Без питань і відповідей (вони завантажуються в попапі ученика).
+ * Результат кешується (кеш Vercel + БД) і скидається при змінах даних.
+ */
+const LITE_COLS = [
+  "sessionId", "periodId", "fullName", "className", "login", "variant", "electiveSubject",
+  "ukrScore", "ukrMax", "mathScore", "mathMax", "historyScore", "historyMax", "electiveScore", "electiveMax",
+  "totalScore", "totalMax", "reviewed", "reviewTotal", "finishedAt", "startedAt", "annulled", "status",
+];
+
+exports.getAdminResultsLite = async (req, res) => {
+  const t0 = Date.now();
+  try {
+    const periodId = periodFromReq(req);
+    const filter = {
+      status: "finished",
+      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
+    };
+    if (periodId) filter.periodId = periodId;
+
+    const sessions = await Session.aggregate([
+      { $match: filter },
+      { $sort: { finishedAt: -1, _id: -1 } },
+      { $limit: 20000 },
+      { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } },
+      {
+        $project: {
+          userId: 1, periodId: 1, variant: 1, annulled: 1, status: 1, startedAt: 1, finishedAt: 1,
+          scores: 1, maxScores: 1, manualReview: 1, questionsCount: 1,
+          "scoringBreakdown.totalScore": 1, "scoringBreakdown.maxScore": 1,
+          "adminReport.userId": 1, "adminReport.surname": 1, "adminReport.name": 1, "adminReport.class": 1,
+          "adminReport.sessionId": 1,
+        },
+      },
+    ]).allowDiskUse(true);
+
+    const usersById = await loadUsersMap(sessions);
+    const built = await Promise.all(
+      sessions.map(async (s) => {
+        try {
+          // light: збережені бали; для анульованих/старих сесій без балів — повний перерахунок (рідко)
+          return await buildAdminRowFromSession(s, { usersById, omitAnswers: true, light: true });
+        } catch (err) {
+          console.error("[getAdminResultsLite] row failed", String(s?._id), err);
+          return null;
+        }
+      })
+    );
+    const ms = (v) => {
+      const t = v ? new Date(v).getTime() : 0;
+      return Number.isFinite(t) ? t : 0;
+    };
+    const rows = built.filter(Boolean).map((r) => [
+      r.sessionId, r.periodId, r.fullName, r.className, r.login, r.variant, r.electiveSubject,
+      r.ukrScore, r.ukrMaxScore, r.mathScore, r.mathMaxScore, r.historyScore, r.historyMaxScore,
+      r.electiveScore, r.electiveMaxScore, r.totalScore, r.totalMaxScore,
+      r.manualReviewedCount, r.manualReviewTotal, ms(r.finishedAt), ms(r.startedAt),
+      /анульовано/i.test(String(r.status || "")) ? 1 : 0, r.status,
+    ]);
+    res.json({ success: true, cols: LITE_COLS, rows, total: rows.length, ms: Date.now() - t0 });
+  } catch (err) {
+    console.error("[getAdminResultsLite]", err);
+    res.status(500).json({ success: false, message: "Не вдалося отримати результати" });
+  }
+};
+
+/** GET /admin/realtime-config — публічні налаштування WebSocket-каналу (Pusher) для адмінки */
+exports.getRealtimeConfig = (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, ...require("../helpers/realtime").getPublicConfig() });
+};

@@ -43,6 +43,8 @@ const {
   moveRecordsToPeriod,
   bulkDeleteResults,
   bulkDeleteStudents,
+  getAdminResultsLite,
+  getRealtimeConfig,
   exportAnswersXlsx,
 } = require("../controllers/adminController");
 
@@ -59,6 +61,7 @@ router.post("/start-block2", startBlock2);
 router.post("/report-fullscreen-exit", reportFullscreenExit);
 router.post("/update-elective-subject", updateUserElectiveSubject);
 router.get("/admin/stats", (req, res) => serveCached(req, res, getAdminStats, "stats"));
+router.get("/admin/realtime-config", getRealtimeConfig);
 router.get("/admin/periods", (req, res) => serveCached(req, res, getPeriods, "periods"));
 router.post("/admin/periods", createPeriod);
 router.post("/admin/periods/:id/current", setCurrentPeriod);
@@ -69,6 +72,7 @@ router.post("/admin/move", moveRecordsToPeriod);
 router.post("/admin/results/bulk-delete", bulkDeleteResults);
 router.post("/admin/students/bulk-delete", bulkDeleteStudents);
 router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
+router.get("/admin/results-lite", (req, res) => serveCached(req, res, getAdminResultsLite, "resultslite"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
 router.get("/admin/results/:sessionId/details", (req, res) => serveCached(req, res, getAdminResultDetails, "details"));

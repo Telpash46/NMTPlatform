@@ -2462,6 +2462,24 @@
     .bulk-bar .bulk-delete { height: 36px; padding: 0 14px; font-size: 0.86rem; }
     .bulk-bar .bulk-delete span { display: inline !important; }
     .bulk-bar .bulk-delete:hover { background: var(--danger); color: #fff; }
+
+    /* ===== Прогрес наживо ===== */
+    .rt-badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 32px; padding: 0 12px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 800; white-space: nowrap;
+      background: var(--surface-3); color: var(--text-muted);
+    }
+    .rt-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .rt-badge[data-state="on"] { background: var(--success-soft); color: var(--success); }
+    .rt-badge[data-state="on"]::before { animation: rt-pulse 1.4s ease-in-out infinite; }
+    .rt-badge[data-state="connecting"] { background: var(--warning-soft); color: var(--warning); }
+    .rt-badge[data-state="off"] { background: var(--surface-3); color: var(--text-muted); }
+    @keyframes rt-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(1.5); } }
+    tr.row-flash td { animation: row-flash 1.2s ease-out; }
+    @keyframes row-flash { 0% { background: var(--primary-soft); } 100% { background: transparent; } }
+    tr.row-leave td { opacity: 0; transition: opacity 0.3s ease; }
+    #activeSessionsBody .progress-fill { transition: width 0.5s ease; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2684,6 +2702,7 @@
             </div>
           </div>
           <div class="btn-row">
+            <span id="realtimeBadge" class="rt-badge hidden" data-state="connecting" title="Зв’язок для оновлення прогресу в реальному часі"></span>
             <button type="button" id="refreshActiveSessions" class="btn-admin secondary">Оновити зараз</button>
             <label class="manual-review-label" style="margin: 0;">
               <input type="checkbox" id="autoRefreshCheckbox" checked />
@@ -2981,6 +3000,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261010-bulkdel"></script>
+  <script defer src="/admin.js?v=20261012-live"></script>
 </body>
 </html>

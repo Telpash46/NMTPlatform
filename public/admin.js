@@ -808,67 +808,140 @@ function appendResultRows(results, offset) {
 
 }
 
-const RESULTS_PAGE = 2;
-const RESULTS_BG_CHUNK_MAX = 2;
-let resultsChunk = 2; // порція довантаження: по 2 записи
+// ===== Результати: список «чистими числами», усе на клієнті =====
+// Сервер віддає один компактний (і кешований) набір рядків з числами; пошук, фільтри та сортування — миттєво в браузері.
+// Питання та відповіді ученика довантажуються лише в попапі «Деталі».
+const RESULTS_RENDER_FIRST = 30; // скільки рядків малюємо одразу
+const RESULTS_RENDER_CHUNK = 60; // далі — порціями, щоб сторінка не зависала
+const LITE_STORAGE_PREFIX = "nmt-lite-"; // локальна копія для миттєвого показу
+let resultsAll = []; // усі рядки періоду
+let resultsView = []; // після пошуку / фільтрів / сортування
 let resultsTotal = 0;
-let resultsLoadingMore = false;
-let resultsAutoStop = false;
+let resultsEtag = "";
+let resultsRenderTimer = null;
 
-/** Індикатор завантаження: смуга прогресу + «скелетний» рядок наприкінці таблиці. */
-function updateResultsLoadingUI() {
-  const wrap = document.getElementById("resultsProgress");
-  const fill = document.getElementById("resultsProgressFill");
-  const text = document.getElementById("resultsProgressText");
-  const loaded = allResults.length;
-  const pending = resultsLoadingMore || loaded < resultsTotal;
-  const active = pending && !resultsAutoStop;
-  if (wrap) {
-    wrap.classList.toggle("hidden", !active);
-    const pct = resultsTotal > 0 ? Math.min(100, Math.round((loaded / resultsTotal) * 100)) : 0;
-    if (fill) fill.style.width = pct + "%";
-    if (text) text.textContent = `Завантаження результатів: ${loaded} з ${resultsTotal}`;
-  }
-  // скелетний рядок
-  const old = document.getElementById("resultsSkeletonRow");
-  if (old) old.remove();
-  if (active && resultsBody) {
-    const tr = document.createElement("tr");
-    tr.id = "resultsSkeletonRow";
-    tr.className = "skeleton-row";
-    tr.innerHTML = `<td colspan="16"><div class="skeleton-line"></div></td>`;
-    resultsBody.appendChild(tr);
-  }
-  const btn = document.getElementById("resultsMoreBtn");
-  if (btn) {
-    // кнопка потрібна лише якщо автозавантаження зупинилось через помилку
-    btn.classList.toggle("hidden", !(resultsAutoStop && loaded < resultsTotal));
-    btn.textContent = `Повторити завантаження (${resultsTotal - loaded})`;
+const ELECTIVE_DISPLAY = {
+  english: "англійська мова",
+  ukr_literature: "українська література",
+  physics: "фізика",
+  chemistry: "хімія",
+  geography: "географія",
+  biology: "біологія",
+};
+
+function expandLiteRow(cols, row) {
+  const o = {};
+  cols.forEach((c, i) => (o[c] = row[i]));
+  const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+  return {
+    sessionId: o.sessionId,
+    periodId: o.periodId,
+    fullName: o.fullName,
+    className: o.className,
+    login: o.login,
+    variant: o.variant,
+    electiveSubject: o.electiveSubject,
+    ukrScore: o.ukrScore, ukrMaxScore: o.ukrMax,
+    mathScore: o.mathScore, mathMaxScore: o.mathMax,
+    historyScore: o.historyScore, historyMaxScore: o.historyMax,
+    electiveScore: o.electiveScore, electiveMaxScore: o.electiveMax,
+    totalScore: o.totalScore, totalMaxScore: o.totalMax,
+    manualReviewedCount: o.reviewed,
+    manualReviewTotal: o.reviewTotal,
+    manualReviewComplete: o.reviewTotal > 0 && o.reviewed >= o.reviewTotal,
+    finishedAt: iso(o.finishedAt),
+    startedAt: iso(o.startedAt),
+    status: o.status,
+    annulled: !!o.annulled,
+    subjectResults: {},
+    _finishedMs: o.finishedAt || 0,
+  };
+}
+
+function expandLitePayload(payload) {
+  if (!payload || !Array.isArray(payload.rows)) return [];
+  return payload.rows.map((r) => expandLiteRow(payload.cols, r));
+}
+
+function litePeriodKey() {
+  return LITE_STORAGE_PREFIX + (currentPeriodId || "all");
+}
+
+function readLocalLite() {
+  try {
+    const raw = localStorage.getItem(litePeriodKey());
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
   }
 }
 
-/** hasMore від сервера — головний; total може бути приблизним (кеш лічильників / пошук). */
-function normalizeResultsTotal(data, loadedCount) {
-  if (data && data.hasMore === false) return loadedCount;
-  const t = Number(data && data.total) || 0;
-  return Math.max(t, loadedCount + (data && data.hasMore ? 1 : 0));
+function writeLocalLite(etag, payload) {
+  try {
+    const text = JSON.stringify({ etag, payload });
+    if (text.length < 2500000) localStorage.setItem(litePeriodKey(), text);
+  } catch (_) {
+    /* немає місця / заборонено — не критично */
+  }
 }
 
-// ===== Сортування за колонкою та фільтри результатів (на сервері) =====
+// --- сортування / фільтри / пошук ---
 const resultsSort = { key: "", dir: "desc" };
 const resultsFilters = { status: "", variant: "", cls: "", elective: "" };
+const TEXT_SORT_KEYS = ["name", "class", "login", "elective"];
+
+const SORT_VALUE = {
+  name: (r) => r.fullName,
+  class: (r) => r.className,
+  login: (r) => r.login,
+  elective: (r) => r.electiveSubject,
+  variant: (r) => Number(r.variant) || 0,
+  ukr: (r) => Number(r.ukrScore) || 0,
+  math: (r) => Number(r.mathScore) || 0,
+  history: (r) => Number(r.historyScore) || 0,
+  total: (r) => Number(r.totalScore) || 0,
+  finished: (r) => r._finishedMs || 0,
+  status: (r) => (r.annulled ? 1 : 0),
+};
+
+function computeResultsView() {
+  let list = resultsAll;
+  const tokens = String(resultsSearchQuery || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const f = resultsFilters;
+  const cls = String(f.cls || "").trim().toLowerCase();
+  const elective = f.elective ? ELECTIVE_DISPLAY[f.elective] || String(f.elective).toLowerCase() : "";
+  if (tokens.length || f.status || f.variant || cls || elective) {
+    list = list.filter((r) => {
+      if (f.status === "annulled" && !r.annulled) return false;
+      if (f.status === "finished" && r.annulled) return false;
+      if (f.variant && String(Number(r.variant) || 1) !== f.variant) return false;
+      if (cls && !String(r.className || "").toLowerCase().includes(cls)) return false;
+      if (elective && !String(r.electiveSubject || "").toLowerCase().includes(elective)) return false;
+      if (tokens.length) {
+        const hay = `${r.fullName} ${r.login} ${r.className}`.toLowerCase();
+        if (!tokens.every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+  }
+  const getVal = SORT_VALUE[resultsSort.key];
+  if (getVal) {
+    const dir = resultsSort.dir === "asc" ? 1 : -1;
+    const text = TEXT_SORT_KEYS.includes(resultsSort.key);
+    list = list.slice().sort((a, b) => {
+      const x = getVal(a);
+      const y = getVal(b);
+      const c = text
+        ? String(x || "").localeCompare(String(y || ""), "uk", { numeric: true, sensitivity: "base" })
+        : x - y;
+      return c * dir;
+    });
+  }
+  return list;
+}
 
 function resultsExtraParams() {
-  const p = new URLSearchParams();
-  if (resultsSort.key) {
-    p.set("sort", resultsSort.key);
-    p.set("dir", resultsSort.dir);
-  }
-  Object.keys(resultsFilters).forEach((k) => {
-    if (resultsFilters[k]) p.set(k, resultsFilters[k]);
-  });
-  const s = p.toString();
-  return s ? "&" + s : "";
+  return "";
 }
 
 function markSortedHeader() {
@@ -887,31 +960,32 @@ resultsHead?.addEventListener("click", (e) => {
   const th = e.target.closest("th[data-sort]");
   if (!th) return;
   const key = th.dataset.sort;
+  const firstDir = TEXT_SORT_KEYS.includes(key) ? "asc" : "desc";
   if (resultsSort.key !== key) {
     resultsSort.key = key;
-    resultsSort.dir = key === "name" || key === "class" || key === "login" || key === "elective" ? "asc" : "desc";
-  } else if (resultsSort.dir === (key === "name" || key === "class" || key === "login" || key === "elective" ? "asc" : "desc")) {
-    resultsSort.dir = resultsSort.dir === "asc" ? "desc" : "asc";
+    resultsSort.dir = firstDir;
+  } else if (resultsSort.dir === firstDir) {
+    resultsSort.dir = firstDir === "asc" ? "desc" : "asc";
   } else {
     resultsSort.key = "";
   }
-  loadAdminResults();
+  applyResultsView();
 });
 
-let resultsFilterTimer = null;
 function bindResultsFilter(id, key, delay) {
   const el = document.getElementById(id);
   if (!el) return;
+  let timer = null;
   el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => {
     resultsFilters[key] = String(el.value || "").trim();
-    clearTimeout(resultsFilterTimer);
-    resultsFilterTimer = setTimeout(loadAdminResults, delay);
+    clearTimeout(timer);
+    timer = setTimeout(applyResultsView, delay);
   });
 }
 bindResultsFilter("fltStatus", "status", 0);
 bindResultsFilter("fltVariant", "variant", 0);
 bindResultsFilter("fltElective", "elective", 0);
-bindResultsFilter("fltClass", "cls", 350);
+bindResultsFilter("fltClass", "cls", 120);
 
 document.getElementById("fltReset")?.addEventListener("click", () => {
   Object.keys(resultsFilters).forEach((k) => (resultsFilters[k] = ""));
@@ -920,121 +994,110 @@ document.getElementById("fltReset")?.addEventListener("click", () => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
-  loadAdminResults();
+  applyResultsView();
 });
 
-async function fetchResultsPage(skip, limit) {
-  const q = encodeURIComponent(String(resultsSearchQuery || "").trim());
-  const response = await fetch(withPeriod(`/admin/results?limit=${limit}&skip=${skip}&q=${q}${resultsExtraParams()}`));
-  const data = await response.json();
-  if (!response.ok || data.success === false) {
-    throw new Error(data.message || "Не вдалося отримати результати");
+// --- індикатор і малювання ---
+function updateResultsLoadingUI() {
+  const wrap = document.getElementById("resultsProgress");
+  const fill = document.getElementById("resultsProgressFill");
+  const text = document.getElementById("resultsProgressText");
+  const loaded = allResults.length;
+  const active = loaded < resultsTotal;
+  if (wrap) {
+    wrap.classList.toggle("hidden", !active);
+    const pct = resultsTotal > 0 ? Math.min(100, Math.round((loaded / resultsTotal) * 100)) : 0;
+    if (fill) fill.style.width = pct + "%";
+    if (text) text.textContent = `Відображення результатів: ${loaded} з ${resultsTotal}`;
   }
-  return data;
+  const old = document.getElementById("resultsSkeletonRow");
+  if (old) old.remove();
+  const btn = document.getElementById("resultsMoreBtn");
+  if (btn) btn.classList.add("hidden");
 }
 
 function updateResultsStatus() {
   if (!statusText) return;
-  const base = resultsSearchQuery.trim() ? "Знайдено" : "Записів";
-  statusText.textContent = `${base}: ${resultsTotal}`;
+  const filtered = resultsView.length !== resultsAll.length;
+  statusText.textContent = filtered
+    ? `Знайдено: ${resultsView.length} з ${resultsAll.length}`
+    : `Записів: ${resultsAll.length}`;
 }
 
-/** Повне перемальовування (старт, пошук, видалення). */
-function paintResults() {
-  updateResultsStatus();
+/** Перемальовує таблицю з resultsView: перші рядки одразу, решта — порціями. */
+function applyResultsView() {
+  clearTimeout(resultsRenderTimer);
+  resultsView = computeResultsView();
+  resultsTotal = resultsView.length;
+  allResults = resultsView.slice(0, RESULTS_RENDER_FIRST);
   renderTable(allResults);
+  renderResultsSummary(resultsView);
+  updateResultsStatus();
   updateResultsLoadingUI();
   if (typeof refreshStudentDialogHeader === "function") refreshStudentDialogHeader();
-}
-
-/** Перший результат одразу; далі автоматично по одному, рядки додаються наприкінці без перемальовування. */
-async function loadAdminResults() {
-  const token = ++resultsLoadToken;
-  resultsChunk = 2;
-  resultsLoadingMore = true;
-  try {
-    const data = await fetchResultsPage(0, RESULTS_PAGE);
-    if (token !== resultsLoadToken) return;
-    allResults = Array.isArray(data.results) ? data.results : [];
-    resultsTotal = normalizeResultsTotal(data, allResults.length);
-    resultsAutoStop = false;
-    resultsLoadingMore = false;
-    paintResults();
-    setTimeout(maybeLoadMoreResults, 0);
-  } catch (error) {
-    if (token !== resultsLoadToken) return;
-    resultsLoadingMore = false;
-    console.error("Помилка завантаження admin results:", error);
-    statusText.textContent = "Помилка завантаження результатів.";
-    resultsBody.innerHTML = "";
+  const pump = () => {
+    if (allResults.length >= resultsView.length) return updateResultsLoadingUI();
+    const from = allResults.length;
+    const next = resultsView.slice(from, from + RESULTS_RENDER_CHUNK);
+    allResults = allResults.concat(next);
+    appendResultRows(next, from);
     updateResultsLoadingUI();
-  }
+    resultsRenderTimer = setTimeout(pump, 0);
+  };
+  resultsRenderTimer = setTimeout(pump, 0);
 }
 
-async function loadMoreResults() {
-  if (resultsLoadingMore || allResults.length >= resultsTotal) return;
-  resultsLoadingMore = true;
-  updateResultsLoadingUI();
-  const token = resultsLoadToken;
+function paintResults() {
+  applyResultsView();
+}
+
+async function fetchResultsLite() {
+  const response = await fetch(withPeriod("/admin/results-lite"));
+  const data = await response.json();
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося отримати результати");
+  }
+  return { data, etag: response.headers.get("ETag") || "" };
+}
+
+/**
+ * Завантажує числа результатів. opts.local — спершу миттєво показати збережену в браузері копію,
+ * потім перевірити сервер (кеш Vercel / БД) і оновити, лише якщо дані змінились.
+ */
+async function loadAdminResults(opts) {
+  const token = ++resultsLoadToken;
+  const useLocal = !!(opts && opts.local) && Date.now() >= freshUntil;
+  if (useLocal) {
+    const local = readLocalLite();
+    if (local && local.payload) {
+      resultsAll = expandLitePayload(local.payload);
+      resultsEtag = local.etag || "";
+      applyResultsView();
+    }
+  }
   try {
-    const data = await fetchResultsPage(allResults.length, resultsChunk);
-    resultsChunk = Math.min(RESULTS_BG_CHUNK_MAX, resultsChunk * 2);
+    const { data, etag } = await fetchResultsLite();
     if (token !== resultsLoadToken) return;
-    const rows = Array.isArray(data.results) ? data.results : [];
-    const offset = allResults.length;
-    if (rows.length) {
-      allResults = allResults.concat(rows);
-      const sk = document.getElementById("resultsSkeletonRow");
-      if (sk) sk.remove();
-      appendResultRows(rows, offset); // додаємо в кінець — відкриті деталі не зачіпаємо
-      renderResultsSummary(allResults);
-      if (typeof refreshStudentDialogHeader === "function") refreshStudentDialogHeader();
+    if (!etag || etag !== resultsEtag || !resultsAll.length) {
+      resultsAll = expandLitePayload(data);
+      resultsEtag = etag;
+      writeLocalLite(etag, data);
+      applyResultsView();
     }
-    resultsTotal = normalizeResultsTotal(data, allResults.length);
-    updateResultsStatus();
   } catch (error) {
-    console.error("Помилка підвантаження результатів:", error);
-    resultsAutoStop = true;
-  } finally {
-    if (token === resultsLoadToken) {
-      resultsLoadingMore = false;
-      updateResultsLoadingUI();
-      setTimeout(maybeLoadMoreResults, 0);
+    if (token !== resultsLoadToken) return;
+    console.error("Помилка завантаження результатів:", error);
+    if (!resultsAll.length) {
+      statusText.textContent = "Помилка завантаження результатів.";
+      resultsBody.innerHTML = "";
     }
   }
 }
 
-function maybeLoadMoreResults() {
-  if (resultsAutoStop || resultsLoadingMore || allResults.length >= resultsTotal) return;
-  loadMoreResults();
-}
-
-document.getElementById("resultsMoreBtn")?.addEventListener("click", () => {
-  resultsAutoStop = false;
-  loadMoreResults();
-});
-
-function normalizeSearchText(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-function filterResults(results, query) {
-  const q = normalizeSearchText(query);
-  if (!q) return Array.isArray(results) ? results : [];
-  return (Array.isArray(results) ? results : []).filter((report, idx) => {
-    const number = String(idx + 1);
-    const fullName = String(
-      report.fullName || `${report.surname || ""} ${report.name || ""}`.trim() || ""
-    );
-    const surname = String(report.surname || "");
-    const name = String(report.name || "");
-    const login = String(report.login || "");
-    const haystack = [number, fullName, surname, name, login]
-      .map((x) => normalizeSearchText(x))
-      .join(" ");
-    return haystack.includes(q);
-  });
-}
+// сумісність зі старим кодом (кнопка «Показати ще» більше не потрібна)
+function maybeLoadMoreResults() {}
+function loadMoreResults() {}
+document.getElementById("resultsMoreBtn")?.addEventListener("click", () => loadAdminResults());
 
 function applyResultsFiltersAndRender() {
   paintResults();
@@ -1050,8 +1113,8 @@ async function deleteResultRecord(sessionId) {
   if (!res.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося видалити запис.");
   }
-  allResults = allResults.filter((r) => String(r.sessionId || "") !== sid);
-  resultsTotal = Math.max(0, resultsTotal - 1);
+  resultsAll = resultsAll.filter((r) => String(r.sessionId || "") !== sid);
+  try { localStorage.removeItem(litePeriodKey()); } catch (_) {}
   loadOverviewStats();
   sessionDetailsCache.delete(sid);
   applyResultsFiltersAndRender();
@@ -1076,7 +1139,7 @@ resultsSearchInput?.addEventListener("input", (event) => {
   resultsSearchQuery = event.target && event.target.value != null ? String(event.target.value) : "";
   // Пошук виконується на сервері (дані підвантажуються порціями), з невеликою затримкою
   clearTimeout(resultsSearchTimer);
-  resultsSearchTimer = setTimeout(loadAdminResults, 350);
+  resultsSearchTimer = setTimeout(applyResultsView, 120);
 });
 
 questionFixApplyBtn?.addEventListener("click", async () => {
@@ -1919,7 +1982,7 @@ function renderStudentDialogHeader(report) {
 
 function openStudentDialog(sessionId) {
   const sid = String(sessionId || "");
-  const report = allResults.find((r) => String(r.sessionId) === sid);
+  const report = resultsAll.find((r) => String(r.sessionId) === sid);
   if (!report) return;
   if (!studentDialog) {
     studentDialog = document.createElement("dialog");
@@ -2239,7 +2302,7 @@ async function gradeFromQuestionDialog(btn) {
 /** Після перезавантаження списку (наприклад, після ручної оцінки) оновлюємо шапку попапа. */
 function refreshStudentDialogHeader() {
   if (!studentDialog || !studentDialog.open || !studentDialogSid) return;
-  const report = allResults.find((r) => String(r.sessionId) === studentDialogSid);
+  const report = resultsAll.find((r) => String(r.sessionId) === studentDialogSid);
   const box = document.getElementById("stuHeaderBox");
   if (report && box) box.innerHTML = renderStudentDialogHeader(report);
 }
@@ -2299,6 +2362,148 @@ document.addEventListener("change", (e) => {
     renderPopupAnswers();
   }
 });
+
+// ===== Прогрес у реальному часі (WebSocket через Pusher Channels, безкоштовний план) =====
+let realtimeConnected = false;
+let realtimeStarted = false;
+let rtRefreshTimer = null;
+
+function setRealtimeBadge(state, text) {
+  const el = document.getElementById("realtimeBadge");
+  if (!el) return;
+  el.dataset.state = state; // on | off | connecting
+  el.textContent = text;
+  el.classList.remove("hidden");
+}
+
+/** Оновлює один рядок таблиці «Активні сесії» за подією з сервера (без перезавантаження). */
+function applyProgressEvent(p, isNew) {
+  if (!p || !p.sessionId) return;
+  const row = activeSessionsBody && activeSessionsBody.querySelector(`tr[data-sid="${CSS.escape(p.sessionId)}"]`);
+  if (!row) {
+    // нова сесія або список ще не завантажено — підтягуємо актуальний список (не частіше раз на 1,5 с)
+    scheduleActiveRefresh();
+    return;
+  }
+  const pct = Number(p.progress) || 0;
+  const cell = (sel) => row.querySelector(sel);
+  const prog = cell(".c-progress");
+  if (prog) {
+    prog.innerHTML = `
+      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 10 ? pct + "%" : ""}</div></div>
+      <span style="font-size:0.8rem;margin-left:6px;">${p.answeredCount}/${p.totalQuestions}</span>`;
+  }
+  const blk = cell(".c-block");
+  if (blk) blk.textContent = String(p.currentBlock || 1);
+  const q = cell(".c-question");
+  if (q) {
+    const t = p.currentQuestionText || "—";
+    q.textContent = t.length > 50 ? t.slice(0, 50) + "..." : t;
+    q.title = t;
+  }
+  const qs = cell(".c-qsubject");
+  if (qs) qs.textContent = p.currentQuestionSubject || "—";
+  const st = cell(".c-status");
+  if (st) {
+    st.innerHTML = p.inBreak
+      ? `<span class="status-in-break">⏸ Перерва</span>`
+      : `<span class="status-active">● Активна</span>`;
+  }
+  // підсвітка оновленого рядка
+  row.classList.remove("row-flash");
+  void row.offsetWidth; // перезапуск анімації
+  row.classList.add("row-flash");
+  // тримаємо локальні дані актуальними
+  const item = activeSessions.find((s) => String(s.sessionId) === p.sessionId);
+  if (item) Object.assign(item, p);
+}
+
+function removeActiveRow(sessionId) {
+  const row = activeSessionsBody && activeSessionsBody.querySelector(`tr[data-sid="${CSS.escape(sessionId)}"]`);
+  if (row) {
+    row.classList.add("row-leave");
+    setTimeout(() => row.remove(), 350);
+  }
+  activeSessions = activeSessions.filter((s) => String(s.sessionId) !== sessionId);
+  if (activeSessionsStatus) {
+    activeSessionsStatus.textContent = activeSessions.length
+      ? `Активних сесій: ${activeSessions.length}`
+      : "Активних сесій немає";
+  }
+}
+
+function scheduleActiveRefresh() {
+  clearTimeout(rtRefreshTimer);
+  rtRefreshTimer = setTimeout(() => {
+    activeSessionsInFlight = false;
+    loadActiveSessions();
+  }, 1500);
+}
+
+let rtResultsTimer = null;
+function scheduleResultsRefresh() {
+  clearTimeout(rtResultsTimer);
+  rtResultsTimer = setTimeout(() => {
+    loadOverviewStats();
+    loadAdminResults();
+    loadPeriods();
+  }, 2500);
+}
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    if (window.Pusher) return resolve();
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Не вдалося завантажити клієнт WebSocket"));
+    document.head.appendChild(s);
+  });
+}
+
+async function startRealtime() {
+  if (realtimeStarted) return;
+  realtimeStarted = true;
+  try {
+    const res = await fetch("/admin/realtime-config");
+    const cfg = await res.json();
+    if (!cfg || !cfg.enabled) {
+      setRealtimeBadge("off", "Оновлення раз на 10 с");
+      return;
+    }
+    setRealtimeBadge("connecting", "Підключення…");
+    await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js");
+    const pusher = new window.Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+    pusher.connection.bind("connected", () => {
+      realtimeConnected = true;
+      setRealtimeBadge("on", "Наживо");
+      scheduleActiveRefresh(); // синхронізація після (пере)підключення
+    });
+    pusher.connection.bind("state_change", (s) => {
+      if (s.current === "connected") return;
+      realtimeConnected = false;
+      setRealtimeBadge(s.current === "connecting" ? "connecting" : "off", s.current === "connecting" ? "Підключення…" : "Без зв’язку — оновлення раз на 10 с");
+    });
+    const channel = pusher.subscribe(cfg.channel);
+    channel.bind("progress", (p) => applyProgressEvent(p));
+    channel.bind("finished", (p) => {
+      removeActiveRow(p.sessionId);
+      scheduleResultsRefresh(); // з'явився новий результат / змінились лічильники
+    });
+  } catch (e) {
+    console.error("Realtime:", e);
+    setRealtimeBadge("off", "Оновлення раз на 10 с");
+  }
+}
+
+// «Минуло часу» оновлюється локально — без запитів
+setInterval(() => {
+  if (!activeSessionsBody || document.hidden) return;
+  activeSessionsBody.querySelectorAll(".c-elapsed[data-started]").forEach((td) => {
+    const iso = td.dataset.started;
+    if (iso) td.textContent = `${formatTimeAgo(iso)} тому`;
+  });
+}, 5000);
 
 // ===== Навчальні роки / сесії =====
 const PERIOD_STORAGE_KEY = "nmt-admin-period";
@@ -2360,6 +2565,9 @@ async function loadPeriods() {
 
 function resetDataForPeriod() {
   allResults = [];
+  resultsAll = [];
+  resultsView = [];
+  resultsEtag = "";
   resultsTotal = 0;
   allStudents = [];
   studentsTotal = 0;
@@ -2382,7 +2590,7 @@ function resetDataForPeriod() {
 function reloadForPeriod() {
   resetDataForPeriod();
   loadOverviewStats();
-  loadAdminResults();
+  loadAdminResults({ local: true });
   loadAdminStudents();
   activeSessionsInFlight = false;
   loadActiveSessions();
@@ -2494,8 +2702,9 @@ setLoaderProgress(12);
 
 // Спочатку періоди (визначають, які дані показувати), потім усі дані паралельно.
 loadPeriods().finally(() => {
+  startRealtime();
   loadOverviewStats();
-  const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
+  const bootLoads = [loadExamGate(), loadAdminResults({ local: true }), loadActiveSessions()];
   bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
   loadAdminStudents();
 });
@@ -2539,6 +2748,7 @@ function renderActiveSessionsTable(sessions, append = false) {
   if (!Array.isArray(sessions) || sessions.length === 0) {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td colspan="11" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
+    tr.dataset.sid = String(session.sessionId || "");
     activeSessionsBody.appendChild(tr);
     return;
   }
@@ -2573,12 +2783,12 @@ function renderActiveSessionsTable(sessions, append = false) {
       <td data-label="ПІБ">${escapeCell(session.fullName)}</td>
       <td data-label="Клас">${escapeCell(session.className)}</td>
       <td data-label="Предмет">${escapeCell(session.electiveSubject)}</td>
-      <td data-label="Блок" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
-      <td data-label="Прогрес">${progressBar}</td>
-      <td data-label="Поточне питання" class="question-text-cell" title="${escapeCell(questionText)}">${escapeCell(questionDisplay)}</td>
-      <td data-label="Предмет питання">${escapeCell(subjectDisplay)}</td>
-      <td data-label="Прошло часу" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
-      <td data-label="Статус">${statusBadge}</td>
+      <td data-label="Блок" class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
+      <td data-label="Прогрес" class="c-progress">${progressBar}</td>
+      <td data-label="Поточне питання" class="question-text-cell c-question" title="${escapeCell(questionText)}">${escapeCell(questionDisplay)}</td>
+      <td data-label="Предмет питання" class="c-qsubject">${escapeCell(subjectDisplay)}</td>
+      <td data-label="Прошло часу" class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
+      <td data-label="Статус" class="c-status">${statusBadge}</td>
       <td data-label="Дія" style="text-align:center;">
         <button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
           String(session.sessionId || "")
@@ -2586,6 +2796,7 @@ function renderActiveSessionsTable(sessions, append = false) {
       </td>
     `;
 
+    tr.dataset.sid = String(session.sessionId || "");
     activeSessionsBody.appendChild(tr);
   });
 }
@@ -2686,7 +2897,9 @@ function startAutoRefresh() {
   }
 
   // Інтервал 10 с (раніше 3 с перевантажував БД)
+  let autoTick = 0;
   activeSessionsRefreshInterval = setInterval(() => {
+    if (realtimeConnected && ++autoTick % 6 !== 0) return; // з WebSocket достатньо звіряти раз на хвилину
     loadActiveSessions();
   }, 10000);
 
