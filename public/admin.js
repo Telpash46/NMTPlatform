@@ -1060,6 +1060,10 @@ function studentRowHtml(row) {
 
 function renderStudentsTable() {
   studentsBody.innerHTML = allStudents.map(studentRowHtml).join("");
+  renderStudentsFooter();
+}
+
+function renderStudentsFooter() {
   if (studentsStatus) {
     studentsStatus.textContent = studentsQuery.trim()
       ? `Знайдено: ${studentsTotal}. Показано: ${allStudents.length}`
@@ -1072,7 +1076,7 @@ function renderStudentsTable() {
     more.disabled = studentsLoadingMore;
     more.textContent = studentsLoadingMore
       ? "Завантаження..."
-      : `Показати ще (${Math.min(left, STUDENTS_PAGE)} з ${left})`;
+      : `Показати ще (${left})`;
   }
 }
 
@@ -1096,6 +1100,8 @@ async function loadAdminStudents() {
     allStudents = Array.isArray(data.students) ? data.students : [];
     studentsTotal = Number(data.total) || allStudents.length;
     renderStudentsTable();
+    studentsAutoStop = false;
+    setTimeout(maybeLoadMoreStudents, 150); // дальше список дотягується автоматично
   } catch (error) {
     if (token !== studentsLoadToken) return;
     console.error("Помилка завантаження користувачів:", error);
@@ -1104,23 +1110,32 @@ async function loadAdminStudents() {
   }
 }
 
-async function loadMoreStudents() {
+const STUDENTS_BG_CHUNK = 25;
+
+/** Догружає наступну порцію і додає рядки без перемальовування всієї таблиці. */
+async function loadMoreStudents(limit = STUDENTS_BG_CHUNK) {
   if (studentsLoadingMore || allStudents.length >= studentsTotal) return;
   studentsLoadingMore = true;
-  renderStudentsTable();
+  renderStudentsFooter();
   const token = studentsLoadToken;
   try {
-    const data = await fetchStudentsPage(allStudents.length, STUDENTS_PAGE);
+    const data = await fetchStudentsPage(allStudents.length, limit);
     if (token !== studentsLoadToken) return;
-    allStudents = allStudents.concat(Array.isArray(data.students) ? data.students : []);
+    const rows = Array.isArray(data.students) ? data.students : [];
     studentsTotal = Number(data.total) || studentsTotal;
+    if (!rows.length) {
+      studentsTotal = allStudents.length; // більше немає що вантажити
+    } else {
+      allStudents = allStudents.concat(rows);
+      studentsBody.insertAdjacentHTML("beforeend", rows.map(studentRowHtml).join(""));
+    }
   } catch (error) {
     console.error("Помилка підвантаження користувачів:", error);
     studentsAutoStop = true;
   } finally {
     studentsLoadingMore = false;
-    renderStudentsTable();
-    setTimeout(maybeLoadMoreStudents, 0);
+    renderStudentsFooter();
+    setTimeout(maybeLoadMoreStudents, 150);
   }
 }
 
@@ -1129,16 +1144,11 @@ document.getElementById("studentsMoreBtn")?.addEventListener("click", () => {
   loadMoreStudents();
 });
 
-// Автодогрузка: коли дійшли до низу таблиці (або вона ще не заповнила блок) — підвантажуємо наступні 10
-const studentsScroller = studentsBody ? studentsBody.closest(".table-scroll") : null;
+// Автоматична фонова догрузка: після першої порції список сам дотягується по 25 записів до кінця
 function maybeLoadMoreStudents() {
-  if (!studentsScroller || studentsAutoStop || studentsLoadingMore || allStudents.length >= studentsTotal) return;
-  const nearBottom =
-    studentsScroller.scrollTop + studentsScroller.clientHeight >= studentsScroller.scrollHeight - 150;
-  // блок має бути видимим (вкладка «Користувачі» відкрита)
-  if (nearBottom && studentsScroller.offsetParent !== null) loadMoreStudents();
+  if (studentsAutoStop || studentsLoadingMore || allStudents.length >= studentsTotal) return;
+  loadMoreStudents();
 }
-studentsScroller?.addEventListener("scroll", maybeLoadMoreStudents, { passive: true });
 document.getElementById("studentsSearchInput")?.addEventListener("input", (e) => {
   studentsQuery = e.target.value;
   clearTimeout(studentsSearchTimer);
