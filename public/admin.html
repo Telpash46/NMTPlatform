@@ -2284,6 +2284,20 @@
     table.pairs th, table.pairs td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
     .chip-bad { color: var(--danger); background: var(--danger-soft); }
     .dialog-head h3 { display: flex; align-items: center; gap: 10px; }
+
+    /* ===== Таблиця результатів по питаннях (як у Classtime) ===== */
+    .res-table { width: 100%; max-width: 420px; border-collapse: separate; border-spacing: 0; }
+    .res-table th { text-align: center; }
+    .res-table td { padding: 0; border-bottom: 1px solid var(--border); height: 44px; }
+    .qn-cell { width: 45%; text-align: center; }
+    .qn-cell .qnum-btn { min-width: 52px; height: 32px; font-size: 0.95rem; }
+    .res-cell { text-align: center; font-size: 1.35rem; font-weight: 900; line-height: 1; }
+    .res-ok { color: #1a7f4b; background: #c9f0d9; }
+    .res-bad { color: #c62828; background: #ffd3d3; }
+    .res-none { color: var(--text-muted); background: var(--surface-3); }
+    .dark .res-ok { color: #6ee7a8; background: rgba(52, 211, 153, 0.22); }
+    .dark .res-bad { color: #ff9a9a; background: rgba(248, 113, 113, 0.22); }
+    .ans-table { max-height: 52vh; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2803,6 +2817,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261002-answers"></script>
+  <script defer src="/admin.js?v=20261003-classtime"></script>
 </body>
 </html>

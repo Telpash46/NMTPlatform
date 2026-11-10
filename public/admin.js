@@ -1971,28 +1971,18 @@ function renderPopupAnswers() {
     )
     .join("");
 
-  // сітка «номер → позначка»: швидкий огляд усіх питань
-  const grid = list
+  // таблиця як у Classtime: колонка з номером і колонка з результатом (зелена галочка / червоний хрестик на всю клітинку)
+  const rows = list
     .map((a) => {
       const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
       const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-      return `<button type="button" class="qcell qcell-${st}" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(String(a.subject || ""))}">
-        <span class="qnum">${escapeCell(String(a.questionNumber ?? "?"))}</span><span class="qsym">${sym}</span></button>`;
-    })
-    .join("");
-
-  const rows = list
-    .map(
-      (a) => `<tr>
-        <td class="qn-col"><button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
+      return `<tr>
+        <td class="qn-cell"><button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
           String(a.questionNumber ?? "?")
         )}</button></td>
-        <td class="mark-col">${answerMark(a.status)}</td>
-        <td>${escapeCell(String(a.subject || "—"))}</td>
-        <td class="ans-col">${escapeCell(String(a.userAnswer ?? "—"))}</td>
-        <td class="ans-col">${escapeCell(String(a.correctAnswer ?? "—"))}</td>
-      </tr>`
-    )
+        <td class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</td>
+      </tr>`;
+    })
     .join("");
 
   box.innerHTML = `
@@ -2003,11 +1993,10 @@ function renderPopupAnswers() {
       <label class="dialog-check ans-wrong"><input type="checkbox" id="ansOnlyWrong" ${onlyWrong ? "checked" : ""} /> лише помилки</label>
     </div>
     <div class="tabs">${tabs}</div>
-    <div class="qgrid">${grid || '<div class="hint">Немає питань за фільтром.</div>'}</div>
     <div class="table-scroll ans-table">
-      <table>
-        <thead><tr><th>№</th><th></th><th>Предмет</th><th>Відповідь учня</th><th>Правильна відповідь</th></tr></thead>
-        <tbody>${rows}</tbody>
+      <table class="res-table">
+        <thead><tr><th>Питання №</th><th>Результат</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="2" class="hint">Немає питань за фільтром.</td></tr>'}</tbody>
       </table>
     </div>`;
 }
