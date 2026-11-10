@@ -8,7 +8,10 @@ const AdminStats = require("../models/AdminStats");
 
 /** Підвищує ревізію даних. Повертає проміс — save()/update чекають запису ревізії. */
 function bumpRev() {
-  const p = AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true });
+  const p = AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true }).then(() =>
+    // після запису ревізії скидаємо кеш Vercel (за тегом) — наступний запит порахує дані заново
+    require("./runtimeCache").rcInvalidate()
+  );
   return p.catch((e) => console.error("[adminStats] bump failed:", e.message));
 }
 
@@ -112,21 +115,44 @@ async function serveCached(req, res, handler, prefix) {
 }
 
 async function serveCachedInner(req, res, handler, prefix) {
-  const rev = await getRev();
-  const keyHash = crypto.createHash("sha1").update(JSON.stringify(req.query || {})).digest("hex").slice(0, 24);
-  const etag = `"${prefix}-${rev}-${keyHash}"`;
-  res.set("Cache-Control", "private, no-cache"); // браузер завжди питає сервер, але отримує 304 без тіла
-  res.set("ETag", etag);
-  if (req.headers["if-none-match"] === etag) return res.status(304).end();
-
+  const { rcGet, rcSet } = require("./runtimeCache");
+  const fresh = String((req.query && req.query.fresh) || "") === "1"; // ручне оновлення: кеш пропускаємо
+  const q = { ...(req.query || {}) };
+  delete q.fresh;
+  const keyHash = crypto.createHash("sha1").update(JSON.stringify(q)).digest("hex").slice(0, 24);
   const id = `${prefix}:${keyHash}`;
-  try {
-    const hit = await AdminCache.findById(id).lean();
-    if (hit && hit.rev === rev && hit.payload) return res.json(hit.payload);
-  } catch (e) {
-    console.error("[adminCache] read failed:", e.message);
+  const inm = req.headers["if-none-match"];
+  res.set("Cache-Control", "private, no-cache"); // браузер завжди питає сервер, але отримує 304 без тіла
+
+  // 1) Кеш Vercel — без звернення до MongoDB
+  if (!fresh) {
+    const entry = await rcGet(id);
+    if (entry && entry.etag && entry.payload) {
+      res.set("ETag", entry.etag);
+      if (inm === entry.etag) return res.status(304).end();
+      return res.json(entry.payload);
+    }
   }
 
+  // 2) Кеш у БД за ревізією даних
+  const rev = await getRev();
+  const etag = `"${prefix}-${rev}-${keyHash}"`;
+  res.set("ETag", etag);
+  if (!fresh && inm === etag) return res.status(304).end();
+
+  if (!fresh) {
+    try {
+      const hit = await AdminCache.findById(id).lean();
+      if (hit && hit.rev === rev && hit.payload) {
+        await rcSet(id, { etag, payload: hit.payload });
+        return res.json(hit.payload);
+      }
+    } catch (e) {
+      console.error("[adminCache] read failed:", e.message);
+    }
+  }
+
+  // 3) Рахуємо заново
   let status = 200;
   let payload = null;
   const proxy = {
@@ -140,6 +166,10 @@ async function serveCachedInner(req, res, handler, prefix) {
     await AdminCache.updateOne({ _id: id }, { $set: { rev, payload, at: new Date() } }, { upsert: true }).catch((e) =>
       console.error("[adminCache] write failed:", e.message)
     );
+    // у кеш Vercel кладемо, лише якщо за час розрахунку ревізія не змінилась
+    try {
+      if ((await getRev()) === rev) await rcSet(id, { etag, payload });
+    } catch (_) {}
   } else {
     res.removeHeader("ETag");
   }
@@ -148,3 +178,4 @@ async function serveCachedInner(req, res, handler, prefix) {
 
 module.exports.getRev = getRev;
 module.exports.serveCached = serveCached;
+module.exports.bumpRev = bumpRev;

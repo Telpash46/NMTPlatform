@@ -57,7 +57,7 @@ router.post("/start-block2", startBlock2);
 router.post("/report-fullscreen-exit", reportFullscreenExit);
 router.post("/update-elective-subject", updateUserElectiveSubject);
 router.get("/admin/stats", (req, res) => serveCached(req, res, getAdminStats, "stats"));
-router.get("/admin/periods", getPeriods);
+router.get("/admin/periods", (req, res) => serveCached(req, res, getPeriods, "periods"));
 router.post("/admin/periods", createPeriod);
 router.post("/admin/periods/:id/current", setCurrentPeriod);
 router.post("/admin/periods/split-by-date", splitPeriodsByDate);

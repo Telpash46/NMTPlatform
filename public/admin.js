@@ -1794,12 +1794,21 @@ function openPeriodsManager() {
 }
 document.getElementById("periodManageBtn")?.addEventListener("click", openPeriodsManager);
 
+// Ручне оновлення «з нуля»: наступні ~30 с усі запити йдуть повз кеш
+document.getElementById("refreshDataBtn")?.addEventListener("click", async () => {
+  freshUntil = Date.now() + 30000;
+  await loadPeriods();
+  reloadForPeriod();
+});
+
 // ===== Навчальні роки / сесії =====
 const PERIOD_STORAGE_KEY = "nmt-admin-period";
 let periodsList = [];
 
 
+let freshUntil = 0; // після кнопки «Оновити» ~30 с запити йдуть повз кеш
 function withPeriod(url) {
+  if (Date.now() < freshUntil) url += (url.includes("?") ? "&" : "?") + "fresh=1";
   if (!currentPeriodId) return url;
   return url + (url.includes("?") ? "&" : "?") + "period=" + encodeURIComponent(currentPeriodId);
 }
@@ -1831,7 +1840,7 @@ function renderPeriodSwitch() {
 
 async function loadPeriods() {
   try {
-    const res = await fetch("/admin/periods");
+    const res = await fetch(Date.now() < freshUntil ? "/admin/periods?fresh=1" : "/admin/periods");
     const data = await res.json();
     if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати періоди");
     periodsList = data.periods || [];

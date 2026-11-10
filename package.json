@@ -28,6 +28,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@vercel/functions": "latest",
     "cors": "^2.8.6",
     "docx": "^9.6.1",
     "dotenv": "^16.4.7",

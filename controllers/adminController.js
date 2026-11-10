@@ -1582,6 +1582,7 @@ exports.createPeriod = async (req, res) => {
     const makeCurrent = !!(req.body && req.body.makeCurrent);
     if (makeCurrent) await Period.updateMany({}, { $set: { isCurrent: false } });
     const p = await Period.create({ year, name, isCurrent: makeCurrent });
+    await require("../helpers/adminStats").bumpRev();
     res.json({ success: true, period: { id: String(p._id), year: p.year, name: p.name, isCurrent: p.isCurrent } });
   } catch (err) {
     console.error("[createPeriod]", err);
@@ -1601,6 +1602,7 @@ exports.setCurrentPeriod = async (req, res) => {
     await Period.updateMany({}, { $set: { isCurrent: false } });
     p.isCurrent = true;
     await p.save();
+    await require("../helpers/adminStats").bumpRev();
     res.json({ success: true });
   } catch (err) {
     console.error("[setCurrentPeriod]", err);
@@ -1739,6 +1741,7 @@ exports.updatePeriod = async (req, res) => {
     const clash = await Period.findOne({ year, name, _id: { $ne: id } }).lean();
     if (clash) return res.status(409).json({ success: false, message: "Такий період уже існує." });
     const p = await Period.findByIdAndUpdate(id, { $set: { year, name } }, { new: true });
+    await require("../helpers/adminStats").bumpRev();
     if (!p) return res.status(404).json({ success: false, message: "Період не знайдено" });
     res.json({ success: true });
   } catch (err) {
@@ -1775,6 +1778,7 @@ exports.deletePeriod = async (req, res) => {
     }
     const wasCurrent = !!p.isCurrent;
     await Period.deleteOne({ _id: p._id });
+    await require("../helpers/adminStats").bumpRev();
     if (wasCurrent) {
       const next = (mongoose.isValidObjectId(moveTo) && (await Period.findById(moveTo))) || (await Period.findOne().sort({ year: -1 }));
       if (next) await Period.updateOne({ _id: next._id }, { $set: { isCurrent: true } });
