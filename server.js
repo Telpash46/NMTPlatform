@@ -101,6 +101,8 @@ async function getApp() {
     appPromise = (async () => {
       await connectDB();
       loadMergedQuestionBank();
+      // Період за замовчуванням + прив'язка старих даних (у фоні)
+      require("./helpers/periods").ensureDefaultPeriod().catch((e) => console.error("[periods] ensure failed:", e.message));
       // Сід даних — у фоні, щоб не затримувати перший запит після холодного старту
       Promise.resolve()
         .then(() => seedUsersFromJson())

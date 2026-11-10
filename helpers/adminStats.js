@@ -8,16 +8,14 @@ const AdminStats = require("../models/AdminStats");
 
 /** Підвищує ревізію даних. Повертає проміс — save()/update чекають запису ревізії. */
 function bumpRev() {
-  const p = AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true }).then(() => {
-    refreshStats().catch(() => {}); // лічильники перераховуємо у фоні
-  });
+  const p = AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true });
   return p.catch((e) => console.error("[adminStats] bump failed:", e.message));
 }
 
 const RELEVANT = [
   // сесії
   "status", "annulled", "adminReport", "subjectResults", "isActive", "role", "isFinished",
-  "scores", "maxScores", "scoringBreakdown", "manualReview", "variant", "finishedAt",
+  "scores", "maxScores", "scoringBreakdown", "manualReview", "variant", "finishedAt", "periodId",
   // користувачі (відображаються в рядках результатів / списку учнів)
   "name", "surname", "class", "login", "electiveSubject", "password",
 ];
@@ -50,64 +48,45 @@ function statsInvalidationPlugin(schema) {
   schema.post("deleteOne", { document: false, query: true }, bumpRev);
 }
 
-async function computeStats() {
+/** Лічильники для одного періоду (periodId=null — усі дані). */
+async function computeStats(periodId) {
   const Session = require("../models/Session");
   const User = require("../models/User");
+  const scope = periodId ? { periodId } : {};
   const resultsFilter = {
+    ...scope,
     status: "finished",
     $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
   };
   const [students, active, results, annulled] = await Promise.all([
     User.countDocuments({
+      ...scope,
       isActive: { $ne: false },
       $or: [{ role: { $exists: false } }, { role: "student" }],
     }),
-    Session.countDocuments({ status: "active" }),
+    Session.countDocuments({ ...scope, status: "active" }),
     Session.countDocuments(resultsFilter),
     Session.countDocuments({ ...resultsFilter, annulled: true }),
   ]);
   return { students, active, results, annulled, finished: Math.max(0, results - annulled) };
 }
 
-let refreshing = null;
-let rerun = false;
-
-/** Перерахунок з коалесценцією одночасних викликів. */
-function refreshStats() {
-  if (refreshing) {
-    rerun = true;
-    return refreshing;
-  }
-  refreshing = (async () => {
-    try {
-      do {
-        rerun = false;
-        const doc = await AdminStats.findById("singleton").lean();
-        const rev = doc ? doc.rev : 0;
-        const stats = await computeStats();
-        await AdminStats.updateOne(
-          { _id: "singleton" },
-          { $set: { stats, computedRev: rev, computedAt: new Date() } },
-          { upsert: true }
-        );
-      } while (rerun);
-    } finally {
-      refreshing = null;
-    }
-  })();
-  return refreshing;
+/** Лічильники періоду з кешу за ревізією (перераховуються лише після змін даних). */
+async function getStats(periodId) {
+  const rev = await getRev();
+  const id = `statsdata:${periodId ? String(periodId) : "all"}`;
+  try {
+    const hit = await AdminCache.findById(id).lean();
+    if (hit && hit.rev === rev && hit.payload) return hit.payload;
+  } catch (_) {}
+  const stats = await computeStats(periodId);
+  await AdminCache.updateOne({ _id: id }, { $set: { rev, payload: stats, at: new Date() } }, { upsert: true }).catch(
+    () => {}
+  );
+  return stats;
 }
 
-async function getStats() {
-  let doc = await AdminStats.findById("singleton").lean();
-  if (!doc || !doc.stats || doc.computedRev !== doc.rev) {
-    await refreshStats();
-    doc = await AdminStats.findById("singleton").lean();
-  }
-  return doc && doc.stats ? doc.stats : computeStats();
-}
-
-module.exports = { statsInvalidationPlugin, refreshStats, getStats, computeStats };
+module.exports = { statsInvalidationPlugin, getStats, computeStats };
 
 // ===== Кеш відповідей за ревізією даних =====
 const crypto = require("crypto");

@@ -14,6 +14,8 @@ const {
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
 const ExamSettings = require("../models/ExamSettings");
 const { getTestingOpen, setTestingOpen } = require("../helpers/examAccess");
+const { periodFromReq, getCurrentPeriodId, ensureDefaultPeriod } = require("../helpers/periods");
+const Period = require("../models/Period");
 const { scoreWholeTest } = require("../services/scoringService");
 const { openAnswersEquivalent } = require("../helpers/openAnswerCompare");
 const {
@@ -554,6 +556,8 @@ exports.getAdminResults = async (req, res) => {
     };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    const periodId = periodFromReq(req);
+    if (periodId) filter.periodId = periodId;
     const q = String(req.query.q || "").trim().slice(0, 100);
     const fStatus = String(req.query.status || "");
     const fVariant = String(req.query.variant || "");
@@ -686,7 +690,7 @@ exports.getAdminResults = async (req, res) => {
     let total = null;
     if (!q && !and.length && limit) {
       try {
-        total = (await require("../helpers/adminStats").getStats()).results;
+        total = (await require("../helpers/adminStats").getStats(periodId)).results;
       } catch (_) {
         total = null;
       }
@@ -725,7 +729,9 @@ exports.getAdminResults = async (req, res) => {
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
+    const activePeriodId = periodFromReq(req);
     const activeFilter = {
+      ...(activePeriodId ? { periodId: activePeriodId } : {}),
       status: "active",
       startedAt: { $gt: new Date(Date.now() - MAX_SESSION_HOURS * 3600 * 1000) },
     };
@@ -1120,6 +1126,7 @@ exports.postMarkQuestionCorrectForAll = async (req, res) => {
     }
 
     const sessions = await Session.find({
+      ...scopeByPeriod(req),
       annulled: { $ne: true },
       $or: [{ status: "finished" }, { isFinished: true }],
     });
@@ -1171,9 +1178,10 @@ exports.postMarkQuestionCorrectForAll = async (req, res) => {
 };
 
 /** POST /admin/results/recalculate-finished — масовий перерахунок завершених сесій */
-exports.postRecalculateFinishedResults = async (_req, res) => {
+exports.postRecalculateFinishedResults = async (req, res) => {
   try {
     const sessions = await Session.find({
+      ...scopeByPeriod(req),
       $or: [{ status: "finished" }, { isFinished: true }],
       annulled: { $ne: true },
     });
@@ -1200,6 +1208,7 @@ exports.postRecalculateFinishedResults = async (_req, res) => {
 exports.postImportStudents = async (req, res) => {
   try {
     const list = req.body && Array.isArray(req.body.students) ? req.body.students : null;
+    const importPeriodId = periodFromReq(req) || (await getCurrentPeriodId());
     if (!list || list.length === 0) {
       return res.status(400).json({
         success: false,
@@ -1252,6 +1261,7 @@ exports.postImportStudents = async (req, res) => {
       }
 
       await User.create({
+        periodId: importPeriodId,
         name: name || "—",
         surname: surname || "—",
         class: className,
@@ -1286,6 +1296,8 @@ exports.getAdminStudents = async (req, res) => {
     };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 2000);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    const studentsPeriod = periodFromReq(req);
+    if (studentsPeriod) filter.periodId = studentsPeriod;
     const q = String(req.query.q || "").trim().slice(0, 100);
     if (q) filter.$and = [userSearchFilter(q)];
     let query = User.find(filter)
@@ -1319,6 +1331,7 @@ exports.getAdminStudents = async (req, res) => {
 exports.exportResultsXlsx = async (req, res) => {
   try {
     const sessions = await Session.find({
+      ...scopeByPeriod(req),
       status: "finished",
       $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
     })
@@ -1361,9 +1374,10 @@ exports.exportResultsXlsx = async (req, res) => {
 };
 
 /** GET /admin/export/answers.xlsx */
-exports.exportAnswersXlsx = async (_req, res) => {
+exports.exportAnswersXlsx = async (req, res) => {
   try {
     const sessions = await Session.find({
+      ...scopeByPeriod(req),
       status: "finished",
       $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
     })
@@ -1500,14 +1514,94 @@ exports.adminSetTimer = async (req, res) => {
 };
 
 /** GET /admin/stats — швидкі лічильники для огляду (без підрахунку балів) */
-exports.getAdminStats = async (_req, res) => {
+exports.getAdminStats = async (req, res) => {
   try {
     // Готові числа з БД; перераховуються лише коли змінились дані (див. helpers/adminStats.js)
-    const stats = await require("../helpers/adminStats").getStats();
-    res.set("Cache-Control", "no-store");
+    const stats = await require("../helpers/adminStats").getStats(periodFromReq(req));
     res.json({ success: true, stats });
   } catch (err) {
     console.error("[getAdminStats]", err);
     res.status(500).json({ success: false });
+  }
+};
+
+/** Умова за періодом із запиту (порожня, якщо період не вибрано / "all"). */
+function scopeByPeriod(req) {
+  const p = periodFromReq(req);
+  return p ? { periodId: p } : {};
+}
+
+/** GET /admin/periods — навчальні роки/сесії з кількістю учнів і результатів */
+exports.getPeriods = async (_req, res) => {
+  try {
+    await ensureDefaultPeriod();
+    const [periods, userCounts, resultCounts] = await Promise.all([
+      Period.find().sort({ year: -1, createdAt: -1 }).lean(),
+      User.aggregate([
+        { $match: { isActive: { $ne: false }, $or: [{ role: { $exists: false } }, { role: "student" }] } },
+        { $group: { _id: "$periodId", n: { $sum: 1 } } },
+      ]),
+      Session.aggregate([
+        { $match: { status: "finished" } },
+        { $group: { _id: "$periodId", n: { $sum: 1 } } },
+      ]),
+    ]);
+    const uMap = new Map(userCounts.map((x) => [String(x._id), x.n]));
+    const rMap = new Map(resultCounts.map((x) => [String(x._id), x.n]));
+    res.json({
+      success: true,
+      periods: periods.map((p) => ({
+        id: String(p._id),
+        year: p.year,
+        name: p.name,
+        isCurrent: !!p.isCurrent,
+        students: uMap.get(String(p._id)) || 0,
+        results: rMap.get(String(p._id)) || 0,
+      })),
+    });
+  } catch (err) {
+    console.error("[getPeriods]", err);
+    res.status(500).json({ success: false, message: "Не вдалося отримати періоди" });
+  }
+};
+
+/** POST /admin/periods — { year, name, makeCurrent } */
+exports.createPeriod = async (req, res) => {
+  try {
+    const year = String((req.body && req.body.year) || "").trim().slice(0, 20);
+    const name = String((req.body && req.body.name) || "").trim().slice(0, 80);
+    if (!year || !name) {
+      return res.status(400).json({ success: false, message: "Вкажіть навчальний рік і назву сесії." });
+    }
+    const exists = await Period.findOne({ year, name }).lean();
+    if (exists) {
+      return res.status(409).json({ success: false, message: "Такий період уже існує." });
+    }
+    const makeCurrent = !!(req.body && req.body.makeCurrent);
+    if (makeCurrent) await Period.updateMany({}, { $set: { isCurrent: false } });
+    const p = await Period.create({ year, name, isCurrent: makeCurrent });
+    res.json({ success: true, period: { id: String(p._id), year: p.year, name: p.name, isCurrent: p.isCurrent } });
+  } catch (err) {
+    console.error("[createPeriod]", err);
+    res.status(500).json({ success: false, message: "Не вдалося створити період" });
+  }
+};
+
+/** POST /admin/periods/:id/current — зробити період поточним */
+exports.setCurrentPeriod = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: "Некоректний id періоду" });
+    }
+    const p = await Period.findById(id);
+    if (!p) return res.status(404).json({ success: false, message: "Період не знайдено" });
+    await Period.updateMany({}, { $set: { isCurrent: false } });
+    p.isCurrent = true;
+    await p.save();
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[setCurrentPeriod]", err);
+    res.status(500).json({ success: false, message: "Не вдалося змінити поточний період" });
   }
 };

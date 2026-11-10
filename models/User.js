@@ -14,6 +14,8 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     /** Для міграції з JSON (users.json id / results_admin userId). */
     legacyUserId: { type: Number, sparse: true, unique: true },
+    /** Навчальний рік / сесія, до якої належить обліковий запис. */
+    periodId: { type: mongoose.Schema.Types.ObjectId, ref: "Period", default: null, index: true },
   },
   { timestamps: true }
 );

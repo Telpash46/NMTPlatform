@@ -20,6 +20,8 @@ const sessionSchema = new mongoose.Schema(
       default: "active",
     },
     isFinished: { type: Boolean, default: false },
+    /** Навчальний рік / сесія (береться з облікового запису учня на момент старту). */
+    periodId: { type: mongoose.Schema.Types.ObjectId, ref: "Period", default: null },
     startedAt: { type: Date, required: true, default: Date.now },
     finishedAt: { type: Date, default: null },
     currentBlock: { type: Number, required: true, default: 1 },
@@ -69,6 +71,7 @@ const sessionSchema = new mongoose.Schema(
 
 sessionSchema.index({ status: 1, finishedAt: -1 });
 sessionSchema.index({ status: 1, finishedAt: -1, _id: -1 });
+sessionSchema.index({ periodId: 1, status: 1, finishedAt: -1, _id: -1 });
 sessionSchema.index({ status: 1, startedAt: -1, _id: -1 });
 sessionSchema.index({ status: 1, startedAt: -1 });
 

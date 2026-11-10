@@ -44,6 +44,7 @@ let activeSessions = [];
 let activeSessionsRefreshInterval = null;
 const statsLoaded = { results: false, students: false, active: false };
 let serverStats = null;
+let currentPeriodId = ""; // "" = усі періоди (вибраний навчальний рік / сесія)
 
 function normalizeHeaderKey(k) {
   return String(k || "")
@@ -149,7 +150,7 @@ if (importSubmitBtn) {
     importSubmitBtn.disabled = true;
     importStatus.textContent = "Імпорт…";
     try {
-      const res = await fetch("/admin/students/import", {
+      const res = await fetch(withPeriod("/admin/students/import"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ students: pendingImportRows }),
@@ -955,7 +956,7 @@ document.getElementById("fltReset")?.addEventListener("click", () => {
 
 async function fetchResultsPage(skip, limit) {
   const q = encodeURIComponent(String(resultsSearchQuery || "").trim());
-  const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}&q=${q}${resultsExtraParams()}`);
+  const response = await fetch(withPeriod(`/admin/results?limit=${limit}&skip=${skip}&q=${q}${resultsExtraParams()}`));
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати результати");
@@ -1120,7 +1121,7 @@ questionFixApplyBtn?.addEventListener("click", async () => {
   try {
     if (questionFixApplyBtn) questionFixApplyBtn.disabled = true;
     if (questionFixStatus) questionFixStatus.textContent = "Оновлення результатів...";
-    const res = await fetch("/admin/results/mark-question-correct", {
+    const res = await fetch(withPeriod("/admin/results/mark-question-correct"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ questionId }),
@@ -1150,7 +1151,7 @@ recalculateFinishedBtn?.addEventListener("click", async () => {
   try {
     if (recalculateFinishedBtn) recalculateFinishedBtn.disabled = true;
     if (questionFixStatus) questionFixStatus.textContent = "Масовий перерахунок...";
-    const res = await fetch("/admin/results/recalculate-finished", {
+    const res = await fetch(withPeriod("/admin/results/recalculate-finished"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     });
@@ -1214,7 +1215,7 @@ function renderStudentsFooter() {
 
 async function fetchStudentsPage(skip, limit) {
   const q = encodeURIComponent(String(studentsQuery || "").trim());
-  const response = await fetch(`/admin/students?limit=${limit}&skip=${skip}&q=${q}`);
+  const response = await fetch(withPeriod(`/admin/students?limit=${limit}&skip=${skip}&q=${q}`));
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати користувачів");
@@ -1307,7 +1308,7 @@ async function fetchAllStudentsForExport() {
 
 if (exportXlsxBtn) {
   exportXlsxBtn.addEventListener("click", () => {
-    window.location.href = "/admin/export/results.xlsx";
+    window.location.href = withPeriod("/admin/export/results.xlsx");
   });
 }
 
@@ -1452,14 +1453,144 @@ function hidePreloader() {
   }, 450);
 }
 
+// ===== Навчальні роки / сесії =====
+const PERIOD_STORAGE_KEY = "nmt-admin-period";
+let periodsList = [];
+
+
+function withPeriod(url) {
+  if (!currentPeriodId) return url;
+  return url + (url.includes("?") ? "&" : "?") + "period=" + encodeURIComponent(currentPeriodId);
+}
+
+function periodLabel(p) {
+  return `${p.year} · ${p.name}${p.isCurrent ? " (поточний)" : ""}`;
+}
+
+function renderPeriodSwitch() {
+  const sel = document.getElementById("periodSelect");
+  if (!sel) return;
+  sel.innerHTML =
+    periodsList
+      .map(
+        (p) =>
+          `<option value="${escapeCell(p.id)}">${escapeCell(periodLabel(p))} — учнів: ${p.students}, результатів: ${p.results}</option>`
+      )
+      .join("") + `<option value="all">Усі періоди</option>`;
+  sel.value = currentPeriodId || "all";
+  const sel0 = periodsList.find((p) => p.id === currentPeriodId);
+  document.getElementById("periodCurrentBtn")?.classList.toggle("hidden", !sel0 || sel0.isCurrent);
+  const hint = document.getElementById("importPeriodHint");
+  if (hint) {
+    hint.textContent = sel0
+      ? `Нові облікові записи буде додано в період: ${sel0.year} · ${sel0.name}`
+      : "Оберіть конкретний період — нові облікові записи буде додано в поточний.";
+  }
+}
+
+async function loadPeriods() {
+  try {
+    const res = await fetch("/admin/periods");
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати періоди");
+    periodsList = data.periods || [];
+    let saved = "";
+    try { saved = localStorage.getItem(PERIOD_STORAGE_KEY) || ""; } catch (_) {}
+    const exists = (id) => periodsList.some((p) => p.id === id);
+    if (saved === "all") currentPeriodId = "";
+    else if (saved && exists(saved)) currentPeriodId = saved;
+    else {
+      const cur = periodsList.find((p) => p.isCurrent) || periodsList[0];
+      currentPeriodId = cur ? cur.id : "";
+    }
+    renderPeriodSwitch();
+  } catch (e) {
+    console.error("Помилка завантаження періодів:", e);
+  }
+}
+
+function resetDataForPeriod() {
+  allResults = [];
+  resultsTotal = 0;
+  allStudents = [];
+  studentsTotal = 0;
+  activeSessions = [];
+  activeSessionsShown = false;
+  serverStats = null;
+  statsLoaded.active = statsLoaded.results = statsLoaded.students = false;
+  if (resultsBody) resultsBody.innerHTML = "";
+  if (studentsBody) studentsBody.innerHTML = "";
+  if (activeSessionsBody) activeSessionsBody.innerHTML = "";
+  document.querySelectorAll("[data-stat]").forEach((el) => (el.textContent = "…"));
+}
+
+function reloadForPeriod() {
+  resetDataForPeriod();
+  loadOverviewStats();
+  loadAdminResults();
+  loadAdminStudents();
+  activeSessionsInFlight = false;
+  loadActiveSessions();
+}
+
+document.getElementById("periodSelect")?.addEventListener("change", (e) => {
+  const v = e.target.value;
+  currentPeriodId = v === "all" ? "" : v;
+  try { localStorage.setItem(PERIOD_STORAGE_KEY, v); } catch (_) {}
+  renderPeriodSwitch();
+  reloadForPeriod();
+});
+
+document.getElementById("periodAddBtn")?.addEventListener("click", async () => {
+  const defYear = (() => {
+    const d = new Date();
+    const y = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+    return `${y}/${y + 1}`;
+  })();
+  const year = window.prompt("Навчальний рік (наприклад, 2025/2026):", defYear);
+  if (!year || !year.trim()) return;
+  const name = window.prompt("Назва сесії (наприклад, Основна сесія, Додаткова сесія):", "Основна сесія");
+  if (!name || !name.trim()) return;
+  const makeCurrent = window.confirm("Зробити цей період поточним (для нових імпортів і нових сесій учнів)?");
+  try {
+    const res = await fetch("/admin/periods", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ year: year.trim(), name: name.trim(), makeCurrent }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося створити період");
+    await loadPeriods();
+    currentPeriodId = data.period.id;
+    try { localStorage.setItem(PERIOD_STORAGE_KEY, currentPeriodId); } catch (_) {}
+    renderPeriodSwitch();
+    reloadForPeriod();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+});
+
+document.getElementById("periodCurrentBtn")?.addEventListener("click", async () => {
+  if (!currentPeriodId) return;
+  try {
+    const res = await fetch(`/admin/periods/${encodeURIComponent(currentPeriodId)}/current`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося змінити поточний період");
+    await loadPeriods();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+});
+
 setLoaderProgress(12);
 
-// Інтерфейс показуємо одразу; дані підвантажуються паралельно і з'являються у своїх секціях.
-loadOverviewStats();
-const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
-bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
-// Таблиця користувачів — важка (паролі всіх учнів), вантажимо після основних даних
-loadAdminStudents();
+// Спочатку періоди (визначають, які дані показувати), потім усі дані паралельно.
+loadPeriods().finally(() => {
+  loadOverviewStats();
+  const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
+  bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
+  loadAdminStudents();
+});
 
 // Прелоадер: лише поки є що малювати — не довше ~250 мс
 setTimeout(hidePreloader, 250);
@@ -1577,7 +1708,7 @@ const ACTIVE_FIRST = 10;
 const ACTIVE_CHUNK = 25;
 
 async function fetchActivePage(skip, limit) {
-  const response = await fetch(`/admin/active-sessions?limit=${limit}&skip=${skip}`);
+  const response = await fetch(withPeriod(`/admin/active-sessions?limit=${limit}&skip=${skip}`));
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати активні сесії");
@@ -1593,9 +1724,11 @@ async function loadActiveSessions() {
   if (!activeSessionsStatus) return;
   if (activeSessionsInFlight || document.hidden) return;
   activeSessionsInFlight = true;
+  const periodAtStart = currentPeriodId;
 
   try {
     const first = await fetchActivePage(0, ACTIVE_FIRST);
+    if (periodAtStart !== currentPeriodId) return; // період змінили під час завантаження
     let loaded = Array.isArray(first.sessions) ? first.sessions : [];
     const total = Number(first.count) || loaded.length;
     const setStatus = () => {
@@ -1613,6 +1746,7 @@ async function loadActiveSessions() {
     let skip = ACTIVE_FIRST;
     while (loaded.length < total) {
       const page = await fetchActivePage(skip, ACTIVE_CHUNK);
+      if (periodAtStart !== currentPeriodId) return;
       const rows = Array.isArray(page.sessions) ? page.sessions : [];
       if (!rows.length) break;
       loaded = loaded.concat(rows);
@@ -1743,7 +1877,7 @@ function updateOverviewStats() {
 
 async function loadOverviewStats() {
   try {
-    const res = await fetch("/admin/stats");
+    const res = await fetch(withPeriod("/admin/stats"));
     const data = await res.json();
     if (res.ok && data.success && data.stats) {
       serverStats = data.stats;

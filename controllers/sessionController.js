@@ -730,6 +730,7 @@ exports.startSession = async (req, res) => {
       currentBlock: 1,
       answers: new Map(),
       variant: testVariant,
+      periodId: user.periodId || (await require("../helpers/periods").getCurrentPeriodId()),
     };
 
     if (!isServiceAccountUser(user)) {

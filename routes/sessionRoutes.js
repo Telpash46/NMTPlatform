@@ -34,6 +34,9 @@ const {
   adminFinishActiveSession,
   adminSetTimer,
   getAdminStats,
+  getPeriods,
+  createPeriod,
+  setCurrentPeriod,
   exportAnswersXlsx,
 } = require("../controllers/adminController");
 
@@ -49,7 +52,10 @@ router.post("/finish-block1", finishBlock1);
 router.post("/start-block2", startBlock2);
 router.post("/report-fullscreen-exit", reportFullscreenExit);
 router.post("/update-elective-subject", updateUserElectiveSubject);
-router.get("/admin/stats", getAdminStats);
+router.get("/admin/stats", (req, res) => serveCached(req, res, getAdminStats, "stats"));
+router.get("/admin/periods", getPeriods);
+router.post("/admin/periods", createPeriod);
+router.post("/admin/periods/:id/current", setCurrentPeriod);
 router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
