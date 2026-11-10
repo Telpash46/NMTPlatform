@@ -96,4 +96,6 @@ sessionSchema.set("toJSON", {
   },
 });
 
+sessionSchema.plugin(require("../helpers/adminStats").statsInvalidationPlugin);
+
 module.exports = mongoose.model("Session", sessionSchema);

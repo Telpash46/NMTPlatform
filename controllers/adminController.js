@@ -1322,23 +1322,10 @@ exports.adminSetTimer = async (req, res) => {
 /** GET /admin/stats — швидкі лічильники для огляду (без підрахунку балів) */
 exports.getAdminStats = async (_req, res) => {
   try {
-    const resultsFilter = {
-      status: "finished",
-      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
-    };
-    const [students, active, results, annulled] = await Promise.all([
-      User.countDocuments({
-        isActive: { $ne: false },
-        $or: [{ role: { $exists: false } }, { role: "student" }],
-      }),
-      Session.countDocuments({ status: "active" }),
-      Session.countDocuments(resultsFilter),
-      Session.countDocuments({ ...resultsFilter, annulled: true }),
-    ]);
-    res.json({
-      success: true,
-      stats: { students, active, results, annulled, finished: Math.max(0, results - annulled) },
-    });
+    // Готові числа з БД; перераховуються лише коли змінились дані (див. helpers/adminStats.js)
+    const stats = await require("../helpers/adminStats").getStats();
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, stats });
   } catch (err) {
     console.error("[getAdminStats]", err);
     res.status(500).json({ success: false });

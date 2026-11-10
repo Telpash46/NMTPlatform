@@ -31,4 +31,6 @@ userSchema.set("toJSON", {
   },
 });
 
+userSchema.plugin(require("../helpers/adminStats").statsInvalidationPlugin);
+
 module.exports = mongoose.model("User", userSchema);
