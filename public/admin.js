@@ -2399,7 +2399,7 @@ function pcBrowser(ua) {
 function pcState(c) {
   if (c.blocked) return "blocked";
   if (c.session) return "test";
-  return c.online ? "online" : "offline";
+  return pcIsOnline(c) ? "online" : "offline";
 }
 
 const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", online: "На зв’язку", offline: "Не на зв’язку" };
@@ -2409,10 +2409,10 @@ function pcFiltered() {
   const f = String(document.getElementById("pcFilter")?.value || "");
   return pcList.filter((c) => {
     const st = pcState(c);
-    if (f === "online" && !(c.online || c.session)) return false;
+    if (f === "online" && !(pcIsOnline(c) || c.session)) return false;
     if (f === "test" && st !== "test") return false;
     if (f === "blocked" && !c.blocked) return false;
-    if (f === "offline" && (c.online || c.session)) return false;
+    if (f === "offline" && (pcIsOnline(c) || c.session)) return false;
     if (q) {
       const hay = `${c.number} ${c.note} ${c.lastLogin} ${c.lastUserName} ${c.session ? c.session.fullName + " " + c.session.login : ""}`.toLowerCase();
       if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
@@ -2424,7 +2424,7 @@ function pcFiltered() {
 function renderComputers() {
   if (!pcGrid) return;
   const total = pcList.length;
-  const online = pcList.filter((c) => c.online || c.session).length;
+  const online = pcList.filter((c) => pcIsOnline(c) || c.session).length;
   const inTest = pcList.filter((c) => c.session).length;
   const blocked = pcList.filter((c) => c.blocked).length;
   if (pcStatsBox) {
@@ -2463,7 +2463,8 @@ function renderComputers() {
           <button type="button" class="pc-act ${c.blocked ? "pc-act-ok" : "pc-act-bad"}" data-act="block">${c.blocked ? "🔓 Розблокувати" : "🔒 Заблокувати"}</button>
           <button type="button" class="pc-act" data-act="note">Нотатка</button>
           ${s ? '<button type="button" class="pc-act" data-act="finish">Завершити сесію</button>' : ""}
-          <button type="button" class="pc-act" data-act="rename">№</button>
+          <button type="button" class="pc-act" data-act="rename" title="Задати інший номер на цьому ПК">№ ➜</button>
+          <button type="button" class="pc-act" data-act="reset" title="Попросити ПК ввести номер заново">Скинути №</button>
           <button type="button" class="pc-act pc-act-del" data-act="delete" title="Видалити комп’ютер" aria-label="Видалити">🗑</button>
         </div>
       </article>`;
@@ -2471,21 +2472,144 @@ function renderComputers() {
     .join("");
 }
 
+// --- реальний час: присутність (presence-pc) і події ---
+const pcOnline = new Set(); // номери комп'ютерів, що зараз на зв'язку (за WebSocket)
+let pcPresenceReady = false;
+const pcOfflineTimers = new Map();
+let pcRenderQueued = false;
+
+function pcIsOnline(c) {
+  return pcPresenceReady ? pcOnline.has(c.number) : !!c.online;
+}
+
+function queuePcRender() {
+  if (pcRenderQueued) return;
+  pcRenderQueued = true;
+  requestAnimationFrame(() => {
+    pcRenderQueued = false;
+    renderComputers();
+  });
+}
+
+function pcSortList() {
+  pcList.sort((a, b) => String(a.number).localeCompare(String(b.number), "uk", { numeric: true, sensitivity: "base" }));
+}
+
+function upsertComputer(row) {
+  if (!row || !row.number || String(row.number).toUpperCase() === "9019") return; // службовий ПК не показуємо
+  const i = pcList.findIndex((c) => c.number === row.number);
+  if (i >= 0) pcList[i] = { ...pcList[i], ...row };
+  else {
+    pcList.push(row);
+    pcSortList();
+  }
+  queuePcRender();
+}
+
+function pcCacheSave() {
+  try {
+    localStorage.setItem("nmt-pc-cache", JSON.stringify(pcList));
+  } catch (_) {}
+}
+
+/** Список: спершу з локальної копії (миттєво), потім один швидкий запит. Далі все оновлюється через WebSocket. */
 async function loadComputers() {
   if (pcLoading) return;
   pcLoading = true;
+  if (!pcList.length) {
+    try {
+      const cached = JSON.parse(localStorage.getItem("nmt-pc-cache") || "null");
+      if (Array.isArray(cached) && cached.length) {
+        pcList = cached;
+        renderComputers();
+      }
+    } catch (_) {}
+  }
   try {
     const res = await fetch("/admin/computers");
     const data = await res.json();
     if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати комп’ютери");
     pcList = data.computers || [];
     renderComputers();
+    pcCacheSave();
   } catch (e) {
     console.error("Комп’ютери:", e);
-    if (pcStatus) pcStatus.textContent = "Помилка завантаження комп’ютерів.";
+    if (pcStatus && !pcList.length) pcStatus.textContent = "Помилка завантаження комп’ютерів.";
   } finally {
     pcLoading = false;
   }
+}
+
+/** Підписка на присутність і події (викликається з startRealtime, коли є WebSocket). */
+function bindComputersRealtime(pusher, adminChannel) {
+  const presence = pusher.subscribe("presence-pc");
+  presence.bind("pusher:subscription_succeeded", (members) => {
+    pcOnline.clear();
+    members.each((m) => {
+      if (m.info && m.info.t === "pc") pcOnline.add(String(m.info.n || m.id));
+    });
+    pcPresenceReady = true;
+    queuePcRender();
+  });
+  presence.bind("pusher:member_added", (m) => {
+    if (!(m.info && m.info.t === "pc")) return;
+    const n = String(m.info.n || m.id);
+    clearTimeout(pcOfflineTimers.get(n));
+    pcOnline.add(n);
+    if (!pcList.some((c) => c.number === n)) schedulePcRefresh(); // ще не знаємо цей ПК — підтягуємо
+    queuePcRender();
+  });
+  presence.bind("pusher:member_removed", (m) => {
+    if (!(m.info && m.info.t === "pc")) return;
+    const n = String(m.info.n || m.id);
+    // невелика затримка: при переході «вхід → тест» з'єднання коротко розривається
+    clearTimeout(pcOfflineTimers.get(n));
+    pcOfflineTimers.set(
+      n,
+      setTimeout(() => {
+        pcOnline.delete(n);
+        const c = pcList.find((x) => x.number === n);
+        if (c) c.lastSeenAt = new Date().toISOString();
+        queuePcRender();
+      }, 4000)
+    );
+  });
+  presence.bind("pusher:subscription_error", () => {
+    pcPresenceReady = false; // без присутності користуємось запасним критерієм (ping/лог)
+  });
+
+  adminChannel.bind("computer", (row) => {
+    upsertComputer(row);
+    pcCacheSave();
+  });
+  adminChannel.bind("computer-removed", (e) => {
+    pcList = pcList.filter((c) => c.number !== e.number);
+    queuePcRender();
+  });
+}
+
+/** Прогрес / завершення сесії → оновлюємо картку комп'ютера на місці. */
+function pcOnProgress(p, finished) {
+  const n = p && p.computerNumber;
+  if (!n) return;
+  const c = pcList.find((x) => x.number === n);
+  if (!c) return;
+  if (finished) {
+    if (c.session && c.session.sessionId === p.sessionId) c.session = null;
+  } else if (c.session && c.session.sessionId === p.sessionId) {
+    c.session = {
+      ...c.session,
+      answeredCount: p.answeredCount,
+      totalQuestions: p.totalQuestions || c.session.totalQuestions,
+      progress: p.totalQuestions ? p.progress : c.session.progress,
+      currentBlock: p.currentBlock,
+      inBreak: p.inBreak,
+    };
+  } else {
+    schedulePcRefresh(); // нова сесія на ПК — підтягнути ПІБ
+    return;
+  }
+  queuePcRender();
 }
 
 async function pcApi(url, method, body) {
@@ -2514,6 +2638,9 @@ pcGrid?.addEventListener("click", async (e) => {
       const number = window.prompt("Новий номер комп’ютера (у записі адмінки; на самому ПК номер у браузері не зміниться):", c.number);
       if (!number || number.trim() === c.number) return;
       await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "POST", { number });
+    } else if (act === "reset") {
+      if (!window.confirm(`Попросити комп'ютер № ${c.number} ввести номер заново?`)) return;
+      await pcApi(`/admin/computers/${encodeURIComponent(c.id)}/reset`, "POST", {});
     } else if (act === "finish" && c.session) {
       if (!window.confirm(`Достроково завершити сесію учня ${c.session.fullName || c.session.login}?`)) return;
       await pcApi(`/admin/active-sessions/${encodeURIComponent(c.session.sessionId)}/finish`, "POST", {});
@@ -2554,7 +2681,7 @@ function startComputersPolling() {
   if (pcTimer) return;
   pcTimer = setInterval(() => {
     const active = document.getElementById("section-computers")?.classList.contains("active");
-    if (active && !document.hidden) loadComputers();
+    if (active && !document.hidden && !realtimeConnected) loadComputers(); // з WebSocket усе приходить подіями
   }, 10000);
 }
 startComputersPolling();
@@ -2671,7 +2798,12 @@ async function startRealtime() {
     }
     setRealtimeBadge("connecting", "Підключення…");
     await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js");
-    const pusher = new window.Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+    const pusher = new window.Pusher(cfg.key, {
+      cluster: cfg.cluster,
+      forceTLS: true,
+      authEndpoint: "/realtime/auth",
+      auth: { params: { type: "admin" } },
+    });
     pusher.connection.bind("connected", () => {
       realtimeConnected = true;
       setRealtimeBadge("on", "Наживо");
@@ -2683,10 +2815,14 @@ async function startRealtime() {
       setRealtimeBadge(s.current === "connecting" ? "connecting" : "off", s.current === "connecting" ? "Підключення…" : "Без зв’язку — оновлення раз на 10 с");
     });
     const channel = pusher.subscribe(cfg.channel);
-    channel.bind("progress", (p) => applyProgressEvent(p));
-    channel.bind("computer", () => schedulePcRefresh());
+    channel.bind("progress", (p) => {
+      applyProgressEvent(p);
+      pcOnProgress(p, false);
+    });
+    bindComputersRealtime(pusher, channel);
     channel.bind("finished", (p) => {
       removeActiveRow(p.sessionId);
+      pcOnProgress(p, true);
       scheduleResultsRefresh(); // з'явився новий результат / змінились лічильники
     });
   } catch (e) {

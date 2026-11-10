@@ -130,9 +130,31 @@ function emitToStudents(event, payload) {
   emit(event, payload, STUDENT_CHANNEL);
 }
 
+
+/**
+ * Авторизація каналу присутствия (presence-pc): кожен комп'ютер входить у канал зі своїм номером,
+ * адмінка бачить, хто на зв'язку, миттєво (member_added / member_removed) без опитування.
+ * Повертає { auth, channel_data } або null, якщо Pusher вимкнено.
+ */
+function authorizePresence(socketId, channelName, presenceData) {
+  const p = getPusher();
+  if (!p) return null;
+  return p.authorizeChannel(socketId, channelName, presenceData);
+}
+
+const PRESENCE_CHANNEL = "presence-pc";
 /** Подія для адмінки (канал admin-progress). */
 function emitToAdmin(event, payload) {
   emit(event, payload, CHANNEL);
 }
 
-module.exports = { realtimeSessionPlugin, getPublicConfig, getStudentConfig, emitToStudents, emitToAdmin, publishSession };
+module.exports = {
+  realtimeSessionPlugin,
+  getPublicConfig,
+  getStudentConfig,
+  emitToStudents,
+  emitToAdmin,
+  publishSession,
+  authorizePresence,
+  PRESENCE_CHANNEL,
+};

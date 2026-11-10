@@ -2561,7 +2561,27 @@ var studentId;
       const cfg = await (await fetch("/realtime-config", { cache: "no-store" })).json();
       if (!cfg || !cfg.enabled) return;
       await loadPusherScript();
-      const pusher = new window.Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+      let pcNum = "";
+      let u = {};
+      try {
+        pcNum = localStorage.getItem("nmt-computer") || "";
+        u = JSON.parse(localStorage.getItem("user") || "{}") || {};
+      } catch (_) {}
+      const pusher = new window.Pusher(cfg.key, {
+        cluster: cfg.cluster,
+        forceTLS: true,
+        authEndpoint: "/realtime/auth",
+        auth: {
+          params: {
+            number: pcNum,
+            page: "test",
+            sid: sessionId || "",
+            login: u.username || "",
+            name: `${u.surname || ""} ${u.name || ""}`.trim(),
+          },
+        },
+      });
+      if (pcNum) pusher.subscribe("presence-pc"); // присутність: адмінка бачить комп'ютер на зв'язку
       pusher.connection.bind("connected", () => {
         studentRtConnected = true;
         resyncStudentTimer(); // звіряємось після (пере)підключення, щоб не пропустити зміни
@@ -2581,6 +2601,20 @@ var studentId;
         tickTimer();
       });
       // адмін достроково завершив саме цю сесію
+      // команди адміна для цього комп'ютера
+      channel.bind("pc-block", (e) => {
+        if (e && e.number === pcNum) {
+          if (e.blocked) showComputerBlocked();
+          else document.getElementById("pcBlockedOverlay")?.remove();
+        }
+      });
+      channel.bind("pc-set", (e) => {
+        if (e && e.from === pcNum && e.to) {
+          try {
+            localStorage.setItem("nmt-computer", String(e.to));
+          } catch (_) {}
+        }
+      });
       channel.bind("session-closed", (e) => {
         if (e && sessionId && String(e.sessionId) === String(sessionId)) {
           handleSessionClosed("Сесію достроково завершено адміністратором.");
@@ -2592,7 +2626,6 @@ var studentId;
   }
 
   /* ---------- номер комп'ютера: пінг і блокування ---------- */
-  let pcPingStarted = false;
 
   function showComputerBlocked() {
     if (document.getElementById("pcBlockedOverlay")) return;
@@ -2607,29 +2640,6 @@ var studentId;
     document.body.appendChild(o);
   }
 
-  function startComputerPing() {
-    if (pcPingStarted) return;
-    pcPingStarted = true;
-    const send = async () => {
-      let n = "";
-      try {
-        n = localStorage.getItem("nmt-computer") || "";
-      } catch (_) {}
-      if (!n) return;
-      try {
-        const r = await fetch("/computer/ping", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ number: n, page: "test", sessionId }),
-        });
-        const d = await r.json();
-        if (d && d.blocked) showComputerBlocked();
-        else document.getElementById("pcBlockedOverlay")?.remove();
-      } catch (_) {}
-    };
-    send();
-    setInterval(send, 30000);
-  }
 
   function startTimerDisplay() {
     if (timerInterval) clearInterval(timerInterval);
@@ -2637,7 +2647,6 @@ var studentId;
     tickTimer();
     timerInterval = setInterval(tickTimer, 1000);
     startStudentRealtime();
-    startComputerPing();
     if (timerMode === "student" && timerPhase !== "break") {
       let resyncTick = 0;
       studentTimerResyncId = setInterval(() => {

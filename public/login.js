@@ -39,7 +39,7 @@ loginForm.addEventListener("submit", async (e) => {
 
   const computerNumber = getComputerNumber();
   if (!computerNumber && username.toLowerCase() !== "admin") {
-    openPcModal(false);
+    openPcModal();
     return;
   }
 
@@ -72,13 +72,13 @@ loginForm.addEventListener("submit", async (e) => {
     message.textContent = "Не вдалося виконати вхід";
   }
 });
-/* ===== Номер комп'ютера (запам'ятовується в localStorage) ===== */
+/* ===== Номер комп'ютера (запам'ятовується в localStorage) =====
+   Змінити номер на екрані входу не можна. Адмін може скинути або змінити його віддалено (WebSocket). */
 const PC_KEY = "nmt-computer";
 const pcModal = document.getElementById("computerModal");
 const pcInput = document.getElementById("pcInput");
 const pcError = document.getElementById("pcError");
 const pcSave = document.getElementById("pcSave");
-const pcCancel = document.getElementById("pcCancel");
 const pcBadge = document.getElementById("pcBadge");
 const pcBlocked = document.getElementById("computerBlocked");
 
@@ -95,14 +95,14 @@ function normalizePc(v) {
   return /^[0-9A-ZА-ЯІЇЄҐ-]{1,12}$/.test(s) ? s : "";
 }
 
-function showPcBlocked() {
-  pcBlocked?.classList.remove("hidden");
+function showPcBlocked(on) {
+  pcBlocked?.classList.toggle("hidden", !on);
 }
 
 function updatePcBadge() {
   const n = getComputerNumber();
   if (!pcBadge) return;
-  pcBadge.textContent = n ? `🖥️ ПК № ${n} · змінити` : "";
+  pcBadge.textContent = n ? `🖥️ ПК № ${n}` : "";
   pcBadge.classList.toggle("hidden", !n);
 }
 
@@ -114,19 +114,17 @@ async function registerComputerOnServer(number) {
       body: JSON.stringify({ number, page: "login" }),
     });
     const d = await r.json();
-    if (d && d.blocked) showPcBlocked();
-    else pcBlocked?.classList.add("hidden");
+    showPcBlocked(!!(d && d.blocked));
     return d;
   } catch (_) {
     return null; // без зв'язку — номер все одно збережений локально
   }
 }
 
-function openPcModal(canCancel) {
+function openPcModal() {
   if (!pcModal) return;
   pcError.textContent = "";
-  pcInput.value = getComputerNumber();
-  pcCancel.classList.toggle("hidden", !canCancel);
+  pcInput.value = "";
   pcModal.classList.remove("hidden");
   setTimeout(() => pcInput.focus(), 50);
 }
@@ -145,10 +143,11 @@ async function savePcNumber() {
     pcSave.disabled = false;
     return;
   }
-  await registerComputerOnServer(n);
-  pcSave.disabled = false;
   pcModal.classList.add("hidden");
+  pcSave.disabled = false;
   updatePcBadge();
+  await registerComputerOnServer(n);
+  startPcRealtime();
 }
 
 pcSave?.addEventListener("click", savePcNumber);
@@ -158,31 +157,74 @@ pcInput?.addEventListener("keydown", (e) => {
     savePcNumber();
   }
 });
-pcCancel?.addEventListener("click", () => pcModal.classList.add("hidden"));
-pcBadge?.addEventListener("click", () => openPcModal(true));
+
+/* --- WebSocket: присутність на зв'язку + команди від адміна --- */
+let pcPusher = null;
+
+function loadPusherScript() {
+  return new Promise((resolve, reject) => {
+    if (window.Pusher) return resolve();
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js";
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function startPcRealtime() {
+  const number = getComputerNumber();
+  if (!number) return;
+  try {
+    if (pcPusher) {
+      pcPusher.disconnect();
+      pcPusher = null;
+    }
+    const cfg = await (await fetch("/realtime-config", { cache: "no-store" })).json();
+    if (!cfg || !cfg.enabled) return;
+    await loadPusherScript();
+    pcPusher = new window.Pusher(cfg.key, {
+      cluster: cfg.cluster,
+      forceTLS: true,
+      authEndpoint: "/realtime/auth",
+      auth: { params: { number, page: "login" } },
+    });
+    // присутність: адмінка миттєво бачить, що комп'ютер на зв'язку
+    pcPusher.subscribe("presence-pc");
+    const ch = pcPusher.subscribe(cfg.channel);
+    ch.bind("pc-block", (e) => {
+      if (e && e.number === getComputerNumber()) showPcBlocked(!!e.blocked);
+    });
+    ch.bind("pc-reset", (e) => {
+      if (e && e.number === getComputerNumber()) {
+        try {
+          localStorage.removeItem(PC_KEY);
+        } catch (_) {}
+        updatePcBadge();
+        openPcModal(); // адмін попросив ввести номер заново
+      }
+    });
+    ch.bind("pc-set", (e) => {
+      if (e && e.from === getComputerNumber() && e.to) {
+        try {
+          localStorage.setItem(PC_KEY, String(e.to));
+        } catch (_) {}
+        updatePcBadge();
+        startPcRealtime(); // перепідключаємось уже з новим номером
+      }
+    });
+  } catch (_) {
+    /* без WebSocket просто працює вхід */
+  }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   const n = getComputerNumber();
   if (!n) {
-    openPcModal(false); // номера ще немає — обов'язково запитуємо
+    openPcModal(); // номера ще немає — обов'язково запитуємо
   } else {
     updatePcBadge();
     registerComputerOnServer(n);
+    startPcRealtime();
   }
 });
-
-// Сигнал «комп'ютер на зв'язку» + перевірка блокування
-setInterval(async () => {
-  const n = getComputerNumber();
-  if (!n || document.hidden) return;
-  try {
-    const r = await fetch("/computer/ping", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number: n, page: "login" }),
-    });
-    const d = await r.json();
-    if (d && d.blocked) showPcBlocked();
-    else pcBlocked?.classList.add("hidden");
-  } catch (_) {}
-}, 30000);

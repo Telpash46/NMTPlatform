@@ -224,8 +224,7 @@ button:active {
 .pc-badge {
   position: fixed; right: 14px; bottom: 14px; z-index: 50;
   padding: 8px 14px; border-radius: 999px; border: 1px solid #cdd8ee;
-  background: #fff; color: #1f3c88; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer;
+  background: #fff; color: #1f3c88; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: default; user-select: none;
   box-shadow: 0 6px 16px rgba(31, 60, 136, 0.15);
 }
 .pc-badge.hidden { display: none; }
-.pc-badge:hover { background: #eef2fb; }

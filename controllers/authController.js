@@ -60,7 +60,7 @@ exports.login = async (req, res) => {
           lastLogin: login,
           lastUserName: `${user.surname || ""} ${user.name || ""}`.trim(),
         })
-          .then(() => require("../helpers/realtime").emitToAdmin("computer", { number: computerNumber }))
+          .then(() => require("./computerController").emitComputerState(computerNumber))
           .catch(() => {});
       }
       if (roleNorm === "student") {

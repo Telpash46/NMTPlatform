@@ -740,7 +740,8 @@ exports.startSession = async (req, res) => {
       variant: testVariant,
       // нова сесія належить поточному періоду (іспит, що проходить зараз), а не періоду старого акаунта
       periodId: (await require("../helpers/periods").getCurrentPeriodId()) || user.periodId,
-      computerNumber: startComputerNumber,
+      computerNumber: compHelpers.isHiddenComputer(startComputerNumber) ? "" : startComputerNumber,
+      questionsTotal: Array.isArray(buildResult.testQuestions) ? buildResult.testQuestions.length : 0,
     };
 
     if (!isServiceAccountUser(user)) {
@@ -758,7 +759,7 @@ exports.startSession = async (req, res) => {
           lastLogin: user.login || "",
           lastUserName: `${user.surname || ""} ${user.name || ""}`.trim(),
         })
-        .then(() => require("../helpers/realtime").emitToAdmin("computer", { number: startComputerNumber }))
+        .then(() => require("./computerController").emitComputerState(startComputerNumber))
         .catch(() => {});
     }
 

@@ -22,6 +22,8 @@ const sessionSchema = new mongoose.Schema(
     isFinished: { type: Boolean, default: false },
     /** Номер комп'ютера, з якого учень почав тест. */
     computerNumber: { type: String, default: "" },
+    /** Кількість питань у сесії (щоб показувати прогрес без читання масиву питань). */
+    questionsTotal: { type: Number, default: 0 },
     /** Навчальний рік / сесія (береться з облікового запису учня на момент старту). */
     periodId: { type: mongoose.Schema.Types.ObjectId, ref: "Period", default: null },
     startedAt: { type: Date, required: true, default: Date.now },

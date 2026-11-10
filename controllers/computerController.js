@@ -1,119 +1,175 @@
-/** Комп'ютери кабінету: реєстрація з сторінок учня та керування з адмінки. */
+/**
+ * Комп'ютери кабінету. Усе керується через WebSocket (Pusher):
+ *  - присутність (хто на зв'язку) — канал presence-pc, адмінка бачить зміни миттєво;
+ *  - зміни стану — події "computer" в admin-канал, прогрес — події "progress";
+ *  - команди комп'ютерам (блокування, скидання номера) — події в канал exam-timer.
+ */
 const mongoose = require("mongoose");
 const Computer = require("../models/Computer");
 const Session = require("../models/Session");
-const { normalizeComputerNumber, touchComputer } = require("../helpers/computers");
-const { emitToAdmin } = require("../helpers/realtime");
+const { normalizeComputerNumber, touchComputer, isHiddenComputer } = require("../helpers/computers");
+const rt = require("../helpers/realtime");
 
-const ONLINE_MS = 75 * 1000; // комп'ютер «на зв'язку», якщо пінг був менше 75 с тому
+const ONLINE_MS = 75 * 1000; // запасний критерій «на зв'язку», коли WebSocket вимкнено
 
-/** POST /computer/register — { number, page } при відкритті сторінки входу / після зміни номера */
+/** Одна картка комп'ютера (однакова для списку й подій). */
+function buildComputerRow(c, session) {
+  const last = c.lastSeenAt ? new Date(c.lastSeenAt).getTime() : 0;
+  return {
+    id: String(c._id),
+    number: c.number,
+    note: c.note || "",
+    blocked: !!c.blocked,
+    online: last > 0 && Date.now() - last < ONLINE_MS, // лише запасний варіант; з WebSocket онлайн визначає присутність
+    lastSeenAt: c.lastSeenAt || null,
+    firstSeenAt: c.firstSeenAt || null,
+    lastIp: c.lastIp || "",
+    lastUserAgent: c.lastUserAgent || "",
+    lastPage: c.lastPage || "",
+    lastLogin: c.lastLogin || "",
+    lastUserName: c.lastUserName || "",
+    session: session || null,
+  };
+}
+
+/** Коротка інформація про активну сесію на комп'ютері (без читання питань). */
+function sessionBrief(s) {
+  const u = s.userId || {};
+  const answered = s.answers && typeof s.answers === "object" ? Object.keys(s.answers).length : 0;
+  const total = Number(s.questionsTotal) || 0;
+  return {
+    sessionId: String(s._id),
+    login: u.login || "",
+    fullName: `${u.surname || ""} ${u.name || ""}`.trim(),
+    className: u.class || "",
+    currentBlock: Number(s.currentBlock) || 1,
+    inBreak: !!s.inBreak,
+    answeredCount: answered,
+    totalQuestions: total,
+    progress: total ? Math.round((answered / total) * 100) : 0,
+    startedAt: s.startedAt || null,
+  };
+}
+
+async function activeSessionFor(number) {
+  const s = await Session.findOne({ status: "active", computerNumber: number })
+    .select("userId currentBlock inBreak startedAt answers questionsTotal")
+    .populate("userId", "login surname name class")
+    .sort({ startedAt: -1 })
+    .lean();
+  return s ? sessionBrief(s) : null;
+}
+
+/** Повна картка комп'ютера в адмінку (подія) — викликається з входу, старту сесії тощо. */
+async function emitComputerState(number) {
+  try {
+    if (!number || isHiddenComputer(number)) return;
+    const c = await Computer.findOne({ number }).lean();
+    if (!c) return;
+    rt.emitToAdmin("computer", buildComputerRow(c, await activeSessionFor(number)));
+  } catch (e) {
+    console.error("[emitComputerState]", e.message);
+  }
+}
+exports.emitComputerState = emitComputerState;
+
+/** POST /computer/register — { number, page } при відкритті сторінки входу */
 exports.registerComputer = async (req, res) => {
   try {
     const number = normalizeComputerNumber(req.body && req.body.number);
     if (!number) {
       return res.status(400).json({ success: false, message: "Вкажіть коректний номер комп'ютера (цифри або літери, до 12 символів)." });
     }
+    if (isHiddenComputer(number)) {
+      // службовий номер: у список не додаємо, нічого не зберігаємо
+      return res.json({ success: true, number, blocked: false, hidden: true });
+    }
     const page = String((req.body && req.body.page) || "login").slice(0, 10);
     const c = await touchComputer(number, req, { lastPage: page });
-    emitToAdmin("computer", { number });
     res.json({ success: true, number, blocked: !!(c && c.blocked) });
+    emitComputerState(number);
   } catch (err) {
     console.error("[registerComputer]", err);
     res.status(500).json({ success: false, message: "Помилка сервера" });
   }
 };
 
-/** POST /computer/ping — { number, page, sessionId } кожні ~30 с */
-exports.pingComputer = async (req, res) => {
+/** POST /realtime/auth — авторизація presence-каналу (форма від pusher-js: socket_id, channel_name, + параметри) */
+exports.realtimeAuth = (req, res) => {
   try {
-    const number = normalizeComputerNumber(req.body && req.body.number);
-    if (!number) return res.status(400).json({ success: false });
-    const extra = { lastPage: String((req.body && req.body.page) || "").slice(0, 10) };
-    const sid = String((req.body && req.body.sessionId) || "");
-    if (sid && mongoose.isValidObjectId(sid)) extra.lastSessionId = sid;
-    const c = await touchComputer(number, req, extra);
-    res.json({ success: true, blocked: !!(c && c.blocked) });
+    const socketId = String(req.body.socket_id || "");
+    const channel = String(req.body.channel_name || "");
+    if (!socketId || channel !== rt.PRESENCE_CHANNEL) return res.status(403).json({ error: "forbidden" });
+
+    let presence;
+    if (String(req.body.type || "") === "admin") {
+      presence = { user_id: `admin-${socketId}`, user_info: { t: "admin" } };
+    } else {
+      const number = normalizeComputerNumber(req.body.number);
+      if (!number || isHiddenComputer(number)) return res.status(403).json({ error: "hidden" }); // 9019 у списку не показуємо
+      presence = {
+        user_id: number,
+        user_info: {
+          t: "pc",
+          n: number,
+          page: String(req.body.page || "").slice(0, 10),
+          login: String(req.body.login || "").slice(0, 60),
+          name: String(req.body.name || "").slice(0, 80),
+          sid: String(req.body.sid || "").slice(0, 40),
+        },
+      };
+    }
+    const auth = rt.authorizePresence(socketId, channel, presence);
+    if (!auth) return res.status(503).json({ error: "realtime disabled" });
+    res.json(auth);
   } catch (err) {
-    console.error("[pingComputer]", err);
-    res.status(500).json({ success: false });
+    console.error("[realtimeAuth]", err);
+    res.status(500).json({ error: "server" });
   }
 };
 
-function naturalCompare(a, b) {
-  return String(a).localeCompare(String(b), "uk", { numeric: true, sensitivity: "base" });
-}
-
-/** GET /admin/computers — список з поточним станом та сесією учня */
+/** GET /admin/computers — швидкий список (один легкий запит + активні сесії без питань) */
 exports.getComputers = async (_req, res) => {
   try {
     const [computers, active] = await Promise.all([
       Computer.find().lean(),
       Session.find({ status: "active", computerNumber: { $ne: "" } })
-        .select("userId computerNumber currentBlock inBreak startedAt answers questions.id")
+        .select("userId computerNumber currentBlock inBreak startedAt answers questionsTotal")
         .populate("userId", "login surname name class")
         .sort({ startedAt: -1 })
         .lean(),
     ]);
     const byNumber = new Map();
     active.forEach((s) => {
-      if (byNumber.has(s.computerNumber)) return; // остання сесія на комп'ютері
-      const u = s.userId || {};
-      const qCount = Array.isArray(s.questions) ? s.questions.length : 0;
-      const answered = s.answers && typeof s.answers === "object" ? Object.keys(s.answers).length : 0;
-      byNumber.set(s.computerNumber, {
-        sessionId: String(s._id),
-        login: u.login || "",
-        fullName: `${u.surname || ""} ${u.name || ""}`.trim(),
-        className: u.class || "",
-        currentBlock: Number(s.currentBlock) || 1,
-        inBreak: !!s.inBreak,
-        answeredCount: answered,
-        totalQuestions: qCount,
-        progress: qCount ? Math.round((answered / qCount) * 100) : 0,
-        startedAt: s.startedAt || null,
-      });
+      if (!byNumber.has(s.computerNumber)) byNumber.set(s.computerNumber, sessionBrief(s));
     });
-    const now = Date.now();
     const rows = computers
-      .sort((a, b) => naturalCompare(a.number, b.number))
-      .map((c) => {
-        const last = c.lastSeenAt ? new Date(c.lastSeenAt).getTime() : 0;
-        const session = byNumber.get(c.number) || null;
-        return {
-          id: String(c._id),
-          number: c.number,
-          note: c.note || "",
-          blocked: !!c.blocked,
-          online: last > 0 && now - last < ONLINE_MS,
-          lastSeenAt: c.lastSeenAt || null,
-          firstSeenAt: c.firstSeenAt || null,
-          lastIp: c.lastIp || "",
-          lastUserAgent: c.lastUserAgent || "",
-          lastPage: c.lastPage || "",
-          lastLogin: c.lastLogin || "",
-          lastUserName: c.lastUserName || "",
-          session,
-        };
-      });
-    res.json({ success: true, computers: rows, serverTime: now });
+      .filter((c) => !isHiddenComputer(c.number))
+      .sort((a, b) => String(a.number).localeCompare(String(b.number), "uk", { numeric: true, sensitivity: "base" }))
+      .map((c) => buildComputerRow(c, byNumber.get(c.number)));
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, computers: rows });
   } catch (err) {
     console.error("[getComputers]", err);
     res.status(500).json({ success: false, message: "Не вдалося отримати комп'ютери" });
   }
 };
 
-/** POST /admin/computers — додати комп'ютер вручну { number, note } */
+/** POST /admin/computers — додати вручну { number, note } */
 exports.createComputer = async (req, res) => {
   try {
     const number = normalizeComputerNumber(req.body && req.body.number);
     if (!number) return res.status(400).json({ success: false, message: "Вкажіть коректний номер комп'ютера." });
+    if (isHiddenComputer(number)) {
+      return res.status(400).json({ success: false, message: "Цей номер службовий і в список не додається." });
+    }
     if (await Computer.exists({ number })) {
       return res.status(409).json({ success: false, message: "Комп'ютер з таким номером уже є." });
     }
     const note = String((req.body && req.body.note) || "").trim().slice(0, 200);
     await Computer.create({ number, note });
     res.json({ success: true });
+    emitComputerState(number);
   } catch (err) {
     console.error("[createComputer]", err);
     res.status(500).json({ success: false, message: "Не вдалося додати комп'ютер" });
@@ -125,24 +181,54 @@ exports.updateComputer = async (req, res) => {
   try {
     const id = String(req.params.id || "");
     if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const before = await Computer.findById(id).lean();
+    if (!before) return res.status(404).json({ success: false, message: "Комп'ютер не знайдено" });
+
     const set = {};
     if (typeof req.body.note === "string") set.note = req.body.note.trim().slice(0, 200);
     if (typeof req.body.blocked === "boolean") set.blocked = req.body.blocked;
+    let renamedTo = "";
     if (req.body.number != null) {
       const number = normalizeComputerNumber(req.body.number);
       if (!number) return res.status(400).json({ success: false, message: "Некоректний номер комп'ютера." });
-      if (await Computer.exists({ number, _id: { $ne: id } })) {
-        return res.status(409).json({ success: false, message: "Комп'ютер з таким номером уже є." });
+      if (isHiddenComputer(number)) return res.status(400).json({ success: false, message: "Цей номер службовий." });
+      if (number !== before.number) {
+        if (await Computer.exists({ number, _id: { $ne: id } })) {
+          return res.status(409).json({ success: false, message: "Комп'ютер з таким номером уже є." });
+        }
+        set.number = number;
+        renamedTo = number;
       }
-      set.number = number;
     }
-    const c = await Computer.findByIdAndUpdate(id, { $set: set }, { new: true });
-    if (!c) return res.status(404).json({ success: false, message: "Комп'ютер не знайдено" });
-    emitToAdmin("computer", { number: c.number });
+    const c = await Computer.findByIdAndUpdate(id, { $set: set }, { new: true }).lean();
     res.json({ success: true });
+
+    // команди самому комп'ютеру — миттєво через WebSocket
+    if (typeof set.blocked === "boolean" && set.blocked !== !!before.blocked) {
+      rt.emitToStudents("pc-block", { number: c.number, blocked: !!c.blocked });
+    }
+    if (renamedTo) {
+      rt.emitToStudents("pc-set", { from: before.number, to: renamedTo }); // ПК сам оновить номер у браузері
+    }
+    emitComputerState(c.number);
   } catch (err) {
     console.error("[updateComputer]", err);
     res.status(500).json({ success: false, message: "Не вдалося змінити комп'ютер" });
+  }
+};
+
+/** POST /admin/computers/:id/reset — попросити комп'ютер ввести номер заново */
+exports.resetComputerNumber = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const c = await Computer.findById(id).lean();
+    if (!c) return res.status(404).json({ success: false, message: "Комп'ютер не знайдено" });
+    rt.emitToStudents("pc-reset", { number: c.number });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[resetComputerNumber]", err);
+    res.status(500).json({ success: false, message: "Помилка сервера" });
   }
 };
 
@@ -151,8 +237,9 @@ exports.deleteComputer = async (req, res) => {
   try {
     const id = String(req.params.id || "");
     if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
-    await Computer.deleteOne({ _id: id });
+    const c = await Computer.findByIdAndDelete(id).lean();
     res.json({ success: true });
+    if (c) rt.emitToAdmin("computer-removed", { id, number: c.number });
   } catch (err) {
     console.error("[deleteComputer]", err);
     res.status(500).json({ success: false, message: "Не вдалося видалити комп'ютер" });
