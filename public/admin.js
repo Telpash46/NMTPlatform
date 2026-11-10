@@ -2748,7 +2748,6 @@ function renderActiveSessionsTable(sessions, append = false) {
   if (!Array.isArray(sessions) || sessions.length === 0) {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td colspan="11" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
-    tr.dataset.sid = String(session.sessionId || "");
     activeSessionsBody.appendChild(tr);
     return;
   }
