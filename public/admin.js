@@ -1958,41 +1958,53 @@ function renderPopupAnswers() {
   const bad = answers.filter((a) => a.status === "неправильно").length;
   const none = answers.length - ok - bad;
 
-  // колонка на кожен предмет (у порядку появи)
+  // предмети у порядку появи; кожному — дві підколонки: «№» і «результат»
   const bySubject = new Map();
   answers.forEach((a) => {
     const key = String(a.subject || "—");
     if (!bySubject.has(key)) bySubject.set(key, []);
     bySubject.get(key).push(a);
   });
+  const subjects = [...bySubject.entries()].map(([name, items]) => ({
+    name,
+    total: items.length,
+    ok: items.filter((a) => a.status === "правильно").length,
+    shown: onlyWrong ? items.filter((a) => a.status !== "правильно") : items,
+  }));
+  const maxRows = Math.max(0, ...subjects.map((s) => s.shown.length));
 
-  const columns = [...bySubject.entries()]
-    .map(([subj, items]) => {
-      const sOk = items.filter((a) => a.status === "правильно").length;
-      const ratio = items.length ? sOk / items.length : 0;
-      const shown = onlyWrong ? items.filter((a) => a.status !== "правильно") : items;
-      const rows = shown
-        .map((a) => {
-          const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
-          const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-          return `<div class="qrow">
-            <button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
-              String(a.questionNumber ?? "?")
-            )}</button>
-            <span class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</span>
-          </div>`;
-        })
-        .join("");
-      return `<section class="subj-col">
-        <header class="subj-col-head">
-          <div class="subj-col-name">${escapeCell(subj)}</div>
-          <div class="subj-col-meta"><b>${sOk}</b> / ${items.length}</div>
-          <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
-        </header>
-        <div class="qrows">${rows || '<div class="qempty">Помилок немає 🎉</div>'}</div>
-      </section>`;
+  const head1 = subjects
+    .map((s) => {
+      const ratio = s.total ? s.ok / s.total : 0;
+      return `<th colspan="2" class="mx-subj">
+        <div class="mx-subj-name">${escapeCell(s.name)}</div>
+        <div class="mx-subj-score"><b>${s.ok}</b> / ${s.total}</div>
+        <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
+      </th>`;
     })
     .join("");
+  const head2 = subjects.map(() => `<th class="mx-sub">№</th><th class="mx-sub">Результат</th>`).join("");
+
+  let body = "";
+  for (let i = 0; i < maxRows; i += 1) {
+    body += "<tr>";
+    subjects.forEach((s, idx) => {
+      const a = s.shown[i];
+      const sepClass = idx > 0 ? " mx-sep" : "";
+      if (!a) {
+        body += `<td class="mx-num mx-empty${sepClass}"></td><td class="mx-empty"></td>`;
+        return;
+      }
+      const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
+      const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
+      body += `<td class="mx-num${sepClass}"><button type="button" class="qnum-btn" data-qid="${escapeCell(
+        String(a.questionId)
+      )}" title="Показати питання">${escapeCell(String(a.questionNumber ?? "?"))}</button></td>
+        <td class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</td>`;
+    });
+    body += "</tr>";
+  }
+  if (!maxRows) body = `<tr><td colspan="${subjects.length * 2}" class="qempty">Помилок немає 🎉</td></tr>`;
 
   box.innerHTML = `
     <div class="ans-summary">
@@ -2001,7 +2013,12 @@ function renderPopupAnswers() {
       <span class="sum sum-none">— Без відповіді <b>${none}</b></span>
       <label class="dialog-check ans-wrong"><input type="checkbox" id="ansOnlyWrong" ${onlyWrong ? "checked" : ""} /> лише помилки</label>
     </div>
-    <div class="subj-cols">${columns}</div>`;
+    <div class="matrix-wrap">
+      <table class="matrix-table">
+        <thead><tr>${head1}</tr><tr>${head2}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
 }
 
 // --- Інформація про питання (клік на номер) ---

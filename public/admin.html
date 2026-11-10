@@ -2344,6 +2344,33 @@
     @media (max-width: 420px) {
       .subj-cols { grid-template-columns: 1fr; }
     }
+
+    /* ===== Єдина таблиця: предмети в колонках ===== */
+    .matrix-wrap {
+      border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+      overflow: auto; max-height: 56vh; box-shadow: var(--shadow-sm);
+    }
+    .matrix-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; min-width: 100%; }
+    .matrix-table thead th { position: sticky; z-index: 2; background: var(--surface-2); }
+    .matrix-table thead tr:first-child th { top: 0; padding: 12px 10px 10px; border-bottom: 1px solid var(--border); text-align: center; }
+    .matrix-table thead tr:nth-child(2) th { position: static; padding: 6px 4px; font-size: 0.64rem; text-align: center; border-bottom: 1px solid var(--border-strong); }
+    .mx-subj-name { font-weight: 800; font-size: 0.88rem; line-height: 1.2; overflow-wrap: anywhere; text-transform: none; letter-spacing: 0; color: var(--text); }
+    .mx-subj-score { font-size: 0.82rem; color: var(--text-muted); margin: 3px 0 6px; font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
+    .mx-subj-score b { color: var(--text); font-size: 0.95rem; }
+    .matrix-table .bar { height: 5px; }
+    .matrix-table tbody td { padding: 0; height: 40px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .matrix-table tbody tr:last-child td { border-bottom: none; }
+    .mx-num { width: 54px; text-align: center; background: var(--surface); }
+    .mx-sep, .mx-subj + .mx-subj, .matrix-table thead tr:nth-child(2) th:nth-child(2n+1):not(:first-child) { border-left: 2px solid var(--border-strong); }
+    .matrix-table .res-cell { text-align: center; font-size: 1.2rem; font-weight: 900; }
+    .matrix-table .qnum-btn { width: 100%; min-width: 0; height: 40px; border: none; border-radius: 0; background: transparent; color: var(--text); font-size: 0.9rem; }
+    .matrix-table .qnum-btn:hover { background: var(--primary); color: #fff; }
+    .mx-empty { background: var(--surface-2); }
+    .matrix-table .qempty { text-align: center; padding: 20px; color: var(--text-muted); }
+    @media (max-width: 700px) {
+      .matrix-table { table-layout: auto; min-width: 560px; }
+      .mx-num { width: 46px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2863,6 +2890,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261004-matrix"></script>
+  <script defer src="/admin.js?v=20261005-onetable"></script>
 </body>
 </html>
