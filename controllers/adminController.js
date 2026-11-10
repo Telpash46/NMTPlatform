@@ -515,6 +515,16 @@ async function loadUsersMap(sessions) {
   return new Map(users.map((u) => [String(u._id), u]));
 }
 
+function escapeRegex(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\]/g, "\$&");
+}
+
+/** Умова пошуку по користувачу: ім'я, прізвище, логін, клас (підрядок, без регістру). */
+function userSearchFilter(q) {
+  const rx = new RegExp(escapeRegex(q), "i");
+  return { $or: [{ name: rx }, { surname: rx }, { login: rx }, { class: rx }] };
+}
+
 /** GET /admin/results — розширені поля + сумісність зі старою таблицею */
 exports.getAdminResults = async (req, res) => {
   try {
@@ -524,6 +534,24 @@ exports.getAdminResults = async (req, res) => {
     };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    const q = String(req.query.q || "").trim().slice(0, 100);
+
+    if (q) {
+      const matched = await User.find(userSearchFilter(q)).select("_id").limit(2000).lean();
+      const ids = matched.map((u) => u._id);
+      const strIds = ids.map(String);
+      const rx = new RegExp(escapeRegex(q), "i");
+      filter.$and = [
+        {
+          $or: [
+            { userId: { $in: ids } },
+            { "adminReport.userId": { $in: [...ids, ...strIds] } },
+            { "adminReport.surname": rx },
+            { "adminReport.name": rx },
+          ],
+        },
+      ];
+    }
 
     let query = Session.find(filter)
       .select("-adminReport.answers")
@@ -1117,6 +1145,8 @@ exports.getAdminStudents = async (req, res) => {
     };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 2000);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    const q = String(req.query.q || "").trim().slice(0, 100);
+    if (q) filter.$and = [userSearchFilter(q)];
     let query = User.find(filter)
       .select("name surname class electiveSubject login password createdAt")
       .sort({ createdAt: -1, _id: -1 });

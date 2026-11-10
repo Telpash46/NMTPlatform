@@ -38,6 +38,7 @@ const expandedDetailsSessionIds = new Set();
 let resultsViewMode = "new";
 let allResults = [];
 let resultsLoadToken = 0;
+let resultsSearchTimer = null;
 let resultsSearchQuery = "";
 let activeSessions = [];
 let activeSessionsRefreshInterval = null;
@@ -180,6 +181,7 @@ if (importSubmitBtn) {
       });
       importResultWrap.classList.remove("hidden");
       loadAdminStudents();
+      loadOverviewStats();
     } catch (err) {
       console.error(err);
       importStatus.textContent = err.message || "Помилка імпорту";
@@ -829,57 +831,84 @@ function renderTable(results) {
   });
 }
 
+const RESULTS_PAGE = 10;
+let resultsTotal = 0;
+let resultsLoadingMore = false;
+
+function updateResultsMoreBtn() {
+  const btn = document.getElementById("resultsMoreBtn");
+  if (!btn) return;
+  const left = resultsTotal - allResults.length;
+  btn.classList.toggle("hidden", left <= 0);
+  btn.disabled = resultsLoadingMore;
+  btn.textContent = resultsLoadingMore
+    ? "Завантаження..."
+    : `Показати ще (${Math.min(left, RESULTS_PAGE)} з ${left})`;
+}
+
+async function fetchResultsPage(skip) {
+  const q = encodeURIComponent(String(resultsSearchQuery || "").trim());
+  const response = await fetch(`/admin/results?limit=${RESULTS_PAGE}&skip=${skip}&q=${q}`);
+  const data = await response.json();
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося отримати результати");
+  }
+  return data;
+}
+
+function paintResults() {
+  if (statusText) {
+    statusText.textContent = resultsSearchQuery.trim()
+      ? `Знайдено: ${resultsTotal}. Показано: ${allResults.length}`
+      : `Записів: ${resultsTotal}. Показано: ${allResults.length}`;
+  }
+  renderTable(allResults);
+  updateResultsMoreBtn();
+}
+
+/** Перезавантажити список результатів з початку (10 записів), далі — кнопка «Показати ще». */
 async function loadAdminResults() {
+  const token = ++resultsLoadToken;
   try {
-    // Поетапне завантаження: перша порція показується одразу, решта підтягується фоном
-    const token = ++resultsLoadToken;
-    const FIRST = 30;
-    const CHUNK = 100;
-    const fetchPage = async (skip, limit) => {
-      const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}`);
-      const data = await response.json();
-      if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Не вдалося отримати результати");
-      }
-      return data;
-    };
-
-    const first = await fetchPage(0, FIRST);
+    const data = await fetchResultsPage(0);
     if (token !== resultsLoadToken) return;
-    let loaded = Array.isArray(first.results) ? first.results : [];
-    const total = Number(first.total) || loaded.length;
-    allResults = loaded;
-    const paint = (partial) => {
-      const filtered = filterResults(allResults, resultsSearchQuery);
-      statusText.textContent = partial
-        ? `Завантажено ${allResults.length} з ${total}…`
-        : `Записів: ${filtered.length} з ${allResults.length}`;
-      renderTable(filtered);
-    };
-    paint(loaded.length < total);
-
-    let skip = FIRST;
-    while (loaded.length < total) {
-      const page = await fetchPage(skip, CHUNK);
-      if (token !== resultsLoadToken) return;
-      const rows = Array.isArray(page.results) ? page.results : [];
-      if (!rows.length) break;
-      loaded = loaded.concat(rows);
-      skip += CHUNK;
-      allResults = loaded;
-      // не перемальовуємо, поки адмін розгорнув деталі — щоб не збити його дії
-      if (!expandedDetailsSessionIds.size) paint(loaded.length < total);
-    }
-    allResults = loaded;
-    statsLoaded.results = true;
-    paint(false);
-    updateOverviewStats();
+    allResults = Array.isArray(data.results) ? data.results : [];
+    resultsTotal = Number(data.total) || allResults.length;
+    paintResults();
   } catch (error) {
+    if (token !== resultsLoadToken) return;
     console.error("Помилка завантаження admin results:", error);
     statusText.textContent = "Помилка завантаження результатів.";
     resultsBody.innerHTML = "";
   }
 }
+
+async function loadMoreResults() {
+  if (resultsLoadingMore || allResults.length >= resultsTotal) return;
+  resultsLoadingMore = true;
+  updateResultsMoreBtn();
+  const token = resultsLoadToken;
+  try {
+    const data = await fetchResultsPage(allResults.length);
+    if (token !== resultsLoadToken) return;
+    const rows = Array.isArray(data.results) ? data.results : [];
+    allResults = allResults.concat(rows);
+    resultsTotal = Number(data.total) || resultsTotal;
+    if (!expandedDetailsSessionIds.size) {
+      paintResults();
+    } else {
+      updateResultsMoreBtn();
+    }
+  } catch (error) {
+    console.error("Помилка підвантаження результатів:", error);
+    if (statusText) statusText.textContent = "Помилка підвантаження результатів.";
+  } finally {
+    resultsLoadingMore = false;
+    updateResultsMoreBtn();
+  }
+}
+
+document.getElementById("resultsMoreBtn")?.addEventListener("click", loadMoreResults);
 
 function normalizeSearchText(value) {
   return String(value || "").trim().toLowerCase();
@@ -904,9 +933,7 @@ function filterResults(results, query) {
 }
 
 function applyResultsFiltersAndRender() {
-  const filtered = filterResults(allResults, resultsSearchQuery);
-  if (statusText) statusText.textContent = `Записів: ${filtered.length} з ${allResults.length}`;
-  renderTable(filtered);
+  paintResults();
 }
 
 async function deleteResultRecord(sessionId) {
@@ -920,6 +947,8 @@ async function deleteResultRecord(sessionId) {
     throw new Error(data.message || "Не вдалося видалити запис.");
   }
   allResults = allResults.filter((r) => String(r.sessionId || "") !== sid);
+  resultsTotal = Math.max(0, resultsTotal - 1);
+  loadOverviewStats();
   sessionDetailsCache.delete(sid);
   applyResultsFiltersAndRender();
 }
@@ -941,7 +970,9 @@ resultsViewNewBtn?.addEventListener("click", () => setResultsViewMode("new"));
 resultsViewOldBtn?.addEventListener("click", () => setResultsViewMode("old"));
 resultsSearchInput?.addEventListener("input", (event) => {
   resultsSearchQuery = event.target && event.target.value != null ? String(event.target.value) : "";
-  applyResultsFiltersAndRender();
+  // Пошук виконується на сервері (дані підвантажуються порціями), з невеликою затримкою
+  clearTimeout(resultsSearchTimer);
+  resultsSearchTimer = setTimeout(loadAdminResults, 350);
 });
 
 questionFixApplyBtn?.addEventListener("click", async () => {
@@ -1008,100 +1039,112 @@ recalculateFinishedBtn?.addEventListener("click", async () => {
   }
 });
 
-const STUDENTS_PAGE = 200;
-let studentsShown = STUDENTS_PAGE;
+const STUDENTS_PAGE = 10;
+let studentsTotal = 0;
 let studentsQuery = "";
+let studentsLoadToken = 0;
+let studentsLoadingMore = false;
+let studentsSearchTimer = null;
 
-function filteredStudents() {
-  const q = String(studentsQuery || "").trim().toLowerCase();
-  if (!q) return allStudents;
-  return allStudents.filter((r) =>
-    `${r.fullName} ${r.className} ${r.login}`.toLowerCase().includes(q)
-  );
-}
-
-function renderStudentsTable() {
-  const list = filteredStudents();
-  const part = list.slice(0, studentsShown);
-  const html = part
-    .map(
-      (row) => `<tr>
+function studentRowHtml(row) {
+  return `<tr>
       <td>${escapeCell(row.fullName || "—")}</td>
       <td>${escapeCell(row.className || "—")}</td>
       <td>${escapeCell(row.electiveSubject || "—")}</td>
       <td>${escapeCell(row.login || "—")}</td>
       <td><strong>${escapeCell(row.password || "—")}</strong></td>
       <td>${escapeCell(formatDate(row.createdAt))}</td>
-    </tr>`
-    )
-    .join("");
-  studentsBody.innerHTML = html;
+    </tr>`;
+}
+
+function renderStudentsTable() {
+  studentsBody.innerHTML = allStudents.map(studentRowHtml).join("");
+  if (studentsStatus) {
+    studentsStatus.textContent = studentsQuery.trim()
+      ? `Знайдено: ${studentsTotal}. Показано: ${allStudents.length}`
+      : `Користувачів: ${studentsTotal}. Показано: ${allStudents.length}`;
+  }
   const more = document.getElementById("studentsMoreBtn");
   if (more) {
-    const left = list.length - part.length;
+    const left = studentsTotal - allStudents.length;
     more.classList.toggle("hidden", left <= 0);
-    more.textContent = `Показати ще (${Math.min(left, STUDENTS_PAGE)} з ${left})`;
+    more.disabled = studentsLoadingMore;
+    more.textContent = studentsLoadingMore
+      ? "Завантаження..."
+      : `Показати ще (${Math.min(left, STUDENTS_PAGE)} з ${left})`;
   }
 }
 
-let studentsLoadToken = 0;
+async function fetchStudentsPage(skip, limit) {
+  const q = encodeURIComponent(String(studentsQuery || "").trim());
+  const response = await fetch(`/admin/students?limit=${limit}&skip=${skip}&q=${q}`);
+  const data = await response.json();
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося отримати користувачів");
+  }
+  return data;
+}
+
+/** Перші 10 користувачів (з урахуванням пошуку); далі — кнопка «Показати ще». */
 async function loadAdminStudents() {
   if (!studentsStatus || !studentsBody) return;
   const token = ++studentsLoadToken;
   try {
-    const FIRST = 200;
-    const CHUNK = 1000;
-    const fetchPage = async (skip, limit) => {
-      const response = await fetch(`/admin/students?limit=${limit}&skip=${skip}`);
-      const data = await response.json();
-      if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Не вдалося отримати користувачів");
-      }
-      return data;
-    };
-    const first = await fetchPage(0, FIRST);
+    const data = await fetchStudentsPage(0, STUDENTS_PAGE);
     if (token !== studentsLoadToken) return;
-    let loaded = Array.isArray(first.students) ? first.students : [];
-    const total = Number(first.total) || loaded.length;
-    allStudents = loaded;
-    studentsShown = STUDENTS_PAGE;
-    studentsStatus.textContent =
-      loaded.length < total ? `Завантажено ${loaded.length} з ${total}…` : `Користувачів: ${total}`;
+    allStudents = Array.isArray(data.students) ? data.students : [];
+    studentsTotal = Number(data.total) || allStudents.length;
     renderStudentsTable();
-
-    let skip = FIRST;
-    while (loaded.length < total) {
-      const page = await fetchPage(skip, CHUNK);
-      if (token !== studentsLoadToken) return;
-      const rows = Array.isArray(page.students) ? page.students : [];
-      if (!rows.length) break;
-      loaded = loaded.concat(rows);
-      skip += CHUNK;
-      allStudents = loaded;
-      studentsStatus.textContent =
-        loaded.length < total ? `Завантажено ${loaded.length} з ${total}…` : `Користувачів: ${total}`;
-    }
-    allStudents = loaded;
-    statsLoaded.students = true;
-    studentsStatus.textContent = `Користувачів: ${allStudents.length}`;
-    renderStudentsTable();
-    updateOverviewStats();
   } catch (error) {
+    if (token !== studentsLoadToken) return;
     console.error("Помилка завантаження користувачів:", error);
     studentsStatus.textContent = "Помилка завантаження користувачів.";
     studentsBody.innerHTML = "";
   }
 }
 
-document.getElementById("studentsMoreBtn")?.addEventListener("click", () => {
-  studentsShown += STUDENTS_PAGE;
+async function loadMoreStudents() {
+  if (studentsLoadingMore || allStudents.length >= studentsTotal) return;
+  studentsLoadingMore = true;
   renderStudentsTable();
-});
+  const token = studentsLoadToken;
+  try {
+    const data = await fetchStudentsPage(allStudents.length, STUDENTS_PAGE);
+    if (token !== studentsLoadToken) return;
+    allStudents = allStudents.concat(Array.isArray(data.students) ? data.students : []);
+    studentsTotal = Number(data.total) || studentsTotal;
+  } catch (error) {
+    console.error("Помилка підвантаження користувачів:", error);
+  } finally {
+    studentsLoadingMore = false;
+    renderStudentsTable();
+  }
+}
+
+document.getElementById("studentsMoreBtn")?.addEventListener("click", loadMoreStudents);
 document.getElementById("studentsSearchInput")?.addEventListener("input", (e) => {
   studentsQuery = e.target.value;
-  studentsShown = STUDENTS_PAGE;
-  renderStudentsTable();
+  clearTimeout(studentsSearchTimer);
+  studentsSearchTimer = setTimeout(loadAdminStudents, 350);
 });
+
+/** Для експорту: усі користувачі порціями по 1000 (лише за кліком). */
+async function fetchAllStudentsForExport() {
+  const out = [];
+  const savedQuery = studentsQuery;
+  studentsQuery = "";
+  try {
+    for (let skip = 0; ; skip += 1000) {
+      const data = await fetchStudentsPage(skip, 1000);
+      const rows = Array.isArray(data.students) ? data.students : [];
+      out.push(...rows);
+      if (!rows.length || out.length >= (Number(data.total) || 0)) break;
+    }
+  } finally {
+    studentsQuery = savedQuery;
+  }
+  return out;
+}
 
 if (exportXlsxBtn) {
   exportXlsxBtn.addEventListener("click", () => {
@@ -1128,8 +1171,17 @@ if (exportImportedAccountsXlsxBtn) {
 }
 
 if (exportAllAccountsXlsxBtn) {
-  exportAllAccountsXlsxBtn.addEventListener("click", () => {
-    const rows = (allStudents || []).map((row) => ({
+  exportAllAccountsXlsxBtn.addEventListener("click", async () => {
+    if (studentsStatus) studentsStatus.textContent = "Підготовка експорту...";
+    let all = [];
+    try {
+      all = await fetchAllStudentsForExport();
+    } catch (e) {
+      if (studentsStatus) studentsStatus.textContent = "Не вдалося завантажити список для експорту.";
+      return;
+    }
+    renderStudentsTable();
+    const rows = all.map((row) => ({
       "ПІБ": row.fullName || "—",
       "Клас": row.className || "—",
       "Предмет за вибором": row.electiveSubject || "—",
@@ -1248,7 +1300,7 @@ loadOverviewStats();
 const bootLoads = [loadExamGate(), loadAdminResults(), loadActiveSessions()];
 bootLoads.forEach((p) => p.then(markLoaderStep, markLoaderStep));
 // Таблиця користувачів — важка (паролі всіх учнів), вантажимо після основних даних
-Promise.allSettled(bootLoads).then(() => loadAdminStudents());
+loadAdminStudents();
 
 // Прелоадер: лише поки є що малювати — не довше ~250 мс
 setTimeout(hidePreloader, 250);
