@@ -1044,6 +1044,7 @@ let studentsTotal = 0;
 let studentsQuery = "";
 let studentsLoadToken = 0;
 let studentsLoadingMore = false;
+let studentsAutoStop = false; // після помилки автодогрузка зупиняється (кнопка лишається)
 let studentsSearchTimer = null;
 
 function studentRowHtml(row) {
@@ -1115,13 +1116,29 @@ async function loadMoreStudents() {
     studentsTotal = Number(data.total) || studentsTotal;
   } catch (error) {
     console.error("Помилка підвантаження користувачів:", error);
+    studentsAutoStop = true;
   } finally {
     studentsLoadingMore = false;
     renderStudentsTable();
+    setTimeout(maybeLoadMoreStudents, 0);
   }
 }
 
-document.getElementById("studentsMoreBtn")?.addEventListener("click", loadMoreStudents);
+document.getElementById("studentsMoreBtn")?.addEventListener("click", () => {
+  studentsAutoStop = false;
+  loadMoreStudents();
+});
+
+// Автодогрузка: коли дійшли до низу таблиці (або вона ще не заповнила блок) — підвантажуємо наступні 10
+const studentsScroller = studentsBody ? studentsBody.closest(".table-scroll") : null;
+function maybeLoadMoreStudents() {
+  if (!studentsScroller || studentsAutoStop || studentsLoadingMore || allStudents.length >= studentsTotal) return;
+  const nearBottom =
+    studentsScroller.scrollTop + studentsScroller.clientHeight >= studentsScroller.scrollHeight - 150;
+  // блок має бути видимим (вкладка «Користувачі» відкрита)
+  if (nearBottom && studentsScroller.offsetParent !== null) loadMoreStudents();
+}
+studentsScroller?.addEventListener("scroll", maybeLoadMoreStudents, { passive: true });
 document.getElementById("studentsSearchInput")?.addEventListener("input", (e) => {
   studentsQuery = e.target.value;
   clearTimeout(studentsSearchTimer);
@@ -1587,6 +1604,7 @@ function showSection(sectionName) {
   document.querySelectorAll(".section-page").forEach((s) => {
     s.classList.toggle("active", s.id === "section-" + sectionName);
   });
+  if (sectionName === "students") setTimeout(() => typeof maybeLoadMoreStudents === "function" && maybeLoadMoreStudents(), 50);
   document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
     const isActive = b.dataset.section === sectionName;
     b.classList.toggle("active", isActive);
