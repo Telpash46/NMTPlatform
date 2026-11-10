@@ -595,14 +595,24 @@ exports.getAdminResults = async (req, res) => {
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
-    const sessions = await Session.find({
+    const activeFilter = {
       status: "active",
-    })
+      startedAt: { $gt: new Date(Date.now() - MAX_SESSION_HOURS * 3600 * 1000) },
+    };
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
+    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    let activeQuery = Session.find(activeFilter)
       .select("userId status currentBlock inBreak startedAt answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question")
       .populate("userId", "login surname name class electiveSubject")
-      .sort({ startedAt: -1 })
-      .allowDiskUse(true)
-      .lean();
+      .sort({ startedAt: -1, _id: -1 })
+      .allowDiskUse(true);
+
+    if (skip) activeQuery = activeQuery.skip(skip);
+    if (limit) activeQuery = activeQuery.limit(limit);
+    const [sessions, activeTotal] = await Promise.all([
+      activeQuery.lean(),
+      limit ? Session.countDocuments(activeFilter) : Promise.resolve(null),
+    ]);
 
 
     const activeSessions = sessions
@@ -675,7 +685,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     res.json({
       success: true,
       sessions: activeSessions,
-      count: activeSessions.length,
+      count: activeTotal != null ? activeTotal : activeSessions.length,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

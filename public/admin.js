@@ -832,23 +832,26 @@ function renderTable(results) {
 }
 
 const RESULTS_PAGE = 10;
+const RESULTS_BG_CHUNK = 50;
 let resultsTotal = 0;
 let resultsLoadingMore = false;
+let resultsAutoStop = false;
+let resultsPaintedCount = 0;
+let resultsLastPaint = 0;
 
 function updateResultsMoreBtn() {
   const btn = document.getElementById("resultsMoreBtn");
   if (!btn) return;
-  const left = resultsTotal - allResults.length;
+  // кнопка потрібна, лише якщо є невантажені або ще не намальовані записи
+  const left = resultsTotal - resultsPaintedCount;
   btn.classList.toggle("hidden", left <= 0);
   btn.disabled = resultsLoadingMore;
-  btn.textContent = resultsLoadingMore
-    ? "Завантаження..."
-    : `Показати ще (${Math.min(left, RESULTS_PAGE)} з ${left})`;
+  btn.textContent = resultsLoadingMore ? "Завантаження..." : `Показати ще (${left})`;
 }
 
-async function fetchResultsPage(skip) {
+async function fetchResultsPage(skip, limit) {
   const q = encodeURIComponent(String(resultsSearchQuery || "").trim());
-  const response = await fetch(`/admin/results?limit=${RESULTS_PAGE}&skip=${skip}&q=${q}`);
+  const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}&q=${q}`);
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати результати");
@@ -858,23 +861,29 @@ async function fetchResultsPage(skip) {
 
 function paintResults() {
   if (statusText) {
-    statusText.textContent = resultsSearchQuery.trim()
-      ? `Знайдено: ${resultsTotal}. Показано: ${allResults.length}`
-      : `Записів: ${resultsTotal}. Показано: ${allResults.length}`;
+    const base = resultsSearchQuery.trim() ? "Знайдено" : "Записів";
+    statusText.textContent =
+      allResults.length < resultsTotal
+        ? `${base}: ${resultsTotal}. Завантажено: ${allResults.length}…`
+        : `${base}: ${resultsTotal}`;
   }
   renderTable(allResults);
+  resultsPaintedCount = allResults.length;
+  resultsLastPaint = Date.now();
   updateResultsMoreBtn();
 }
 
-/** Перезавантажити список результатів з початку (10 записів), далі — кнопка «Показати ще». */
+/** Перші 10 результатів одразу; решта дотягується автоматично порціями по 50. */
 async function loadAdminResults() {
   const token = ++resultsLoadToken;
   try {
-    const data = await fetchResultsPage(0);
+    const data = await fetchResultsPage(0, RESULTS_PAGE);
     if (token !== resultsLoadToken) return;
     allResults = Array.isArray(data.results) ? data.results : [];
     resultsTotal = Number(data.total) || allResults.length;
+    resultsAutoStop = false;
     paintResults();
+    setTimeout(maybeLoadMoreResults, 150);
   } catch (error) {
     if (token !== resultsLoadToken) return;
     console.error("Помилка завантаження admin results:", error);
@@ -884,31 +893,52 @@ async function loadAdminResults() {
 }
 
 async function loadMoreResults() {
-  if (resultsLoadingMore || allResults.length >= resultsTotal) return;
+  if (resultsLoadingMore) return;
+  // є завантажені, але не намальовані записи (розгорнуті деталі блокували перемальовування)
+  if (resultsPaintedCount < allResults.length) {
+    paintResults();
+    return;
+  }
+  if (allResults.length >= resultsTotal) return;
   resultsLoadingMore = true;
   updateResultsMoreBtn();
   const token = resultsLoadToken;
   try {
-    const data = await fetchResultsPage(allResults.length);
+    const data = await fetchResultsPage(allResults.length, RESULTS_BG_CHUNK);
     if (token !== resultsLoadToken) return;
     const rows = Array.isArray(data.results) ? data.results : [];
-    allResults = allResults.concat(rows);
     resultsTotal = Number(data.total) || resultsTotal;
-    if (!expandedDetailsSessionIds.size) {
-      paintResults();
+    if (!rows.length) {
+      resultsTotal = allResults.length;
     } else {
-      updateResultsMoreBtn();
+      allResults = allResults.concat(rows);
+    }
+    const done = allResults.length >= resultsTotal;
+    // не збиваємо адміна, поки відкриті деталі; під час дотягування малюємо не частіше ніж раз на ~1 с
+    if (!expandedDetailsSessionIds.size && (done || Date.now() - resultsLastPaint > 1000)) {
+      paintResults();
+    } else if (statusText) {
+      statusText.textContent = `Записів: ${resultsTotal}. Завантажено: ${allResults.length}${done ? "" : "…"}`;
     }
   } catch (error) {
     console.error("Помилка підвантаження результатів:", error);
-    if (statusText) statusText.textContent = "Помилка підвантаження результатів.";
+    resultsAutoStop = true;
   } finally {
     resultsLoadingMore = false;
     updateResultsMoreBtn();
+    setTimeout(maybeLoadMoreResults, 150);
   }
 }
 
-document.getElementById("resultsMoreBtn")?.addEventListener("click", loadMoreResults);
+function maybeLoadMoreResults() {
+  if (resultsAutoStop || resultsLoadingMore || allResults.length >= resultsTotal) return;
+  loadMoreResults();
+}
+
+document.getElementById("resultsMoreBtn")?.addEventListener("click", () => {
+  resultsAutoStop = false;
+  loadMoreResults();
+});
 
 function normalizeSearchText(value) {
   return String(value || "").trim().toLowerCase();
@@ -1360,9 +1390,10 @@ function formatSessionTime(seconds) {
   return `${hours}h ${mins}m`;
 }
 
-function renderActiveSessionsTable(sessions) {
+function renderActiveSessionsTable(sessions, append = false) {
   if (!activeSessionsBody) return;
-  activeSessionsBody.innerHTML = "";
+  if (!append) activeSessionsBody.innerHTML = "";
+  if (append && (!Array.isArray(sessions) || sessions.length === 0)) return;
 
   if (!Array.isArray(sessions) || sessions.length === 0) {
     const tr = document.createElement("tr");
@@ -1439,37 +1470,65 @@ async function finishActiveSession(sessionId) {
 }
 
 let activeSessionsInFlight = false;
+let activeSessionsShown = false; // чи вже малювали таблицю (далі оновлюємо без миготіння)
+const ACTIVE_FIRST = 10;
+const ACTIVE_CHUNK = 25;
 
+async function fetchActivePage(skip, limit) {
+  const response = await fetch(`/admin/active-sessions?limit=${limit}&skip=${skip}`);
+  const data = await response.json();
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || "Не вдалося отримати активні сесії");
+  }
+  return data;
+}
+
+/**
+ * Активні сесії: перші 10 показуються одразу, решта дотягується порціями по 25 у фоні.
+ * Нове опитування (раз на 10 с) не стартує, поки попереднє не завершилось.
+ */
 async function loadActiveSessions() {
   if (!activeSessionsStatus) return;
-  // не накладаємо запити один на одного і не опитуємо у фоновій вкладці
   if (activeSessionsInFlight || document.hidden) return;
   activeSessionsInFlight = true;
 
   try {
-    const response = await fetch("/admin/active-sessions");
-    const data = await response.json();
+    const first = await fetchActivePage(0, ACTIVE_FIRST);
+    let loaded = Array.isArray(first.sessions) ? first.sessions : [];
+    const total = Number(first.count) || loaded.length;
+    const setStatus = () => {
+      activeSessionsStatus.textContent =
+        total === 0
+          ? "Активних сесій немає"
+          : loaded.length < total
+          ? `Активних сесій: ${total}. Завантажено: ${loaded.length}…`
+          : `Активних сесій: ${total}`;
+    };
+    activeSessions = loaded;
+    setStatus();
+    if (!activeSessionsShown) renderActiveSessionsTable(loaded);
 
-    if (!response.ok || data.success === false) {
-      throw new Error(data.message || "Не вдалося отримати активні сесії");
+    let skip = ACTIVE_FIRST;
+    while (loaded.length < total) {
+      const page = await fetchActivePage(skip, ACTIVE_CHUNK);
+      const rows = Array.isArray(page.sessions) ? page.sessions : [];
+      if (!rows.length) break;
+      loaded = loaded.concat(rows);
+      skip += ACTIVE_CHUNK;
+      activeSessions = loaded;
+      setStatus();
+      if (!activeSessionsShown) renderActiveSessionsTable(rows, true);
     }
-
-    activeSessions = Array.isArray(data.sessions) ? data.sessions : [];
     statsLoaded.active = true;
-    const count = data.count || 0;
-
-    if (count === 0) {
-      activeSessionsStatus.textContent = "Активних сесій немає";
-    } else {
-      activeSessionsStatus.textContent = `Активних сесій: ${count}`;
-    }
-
-    renderActiveSessionsTable(activeSessions);
+    activeSessions = loaded;
+    if (activeSessionsShown) renderActiveSessionsTable(loaded); // повторне оновлення — одним махом
+    activeSessionsShown = true;
+    activeSessionsStatus.textContent =
+      loaded.length === 0 ? "Активних сесій немає" : `Активних сесій: ${loaded.length}`;
     updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження активних сесій:", error);
     activeSessionsStatus.textContent = "Помилка завантаження активних сесій.";
-    if (activeSessionsBody) activeSessionsBody.innerHTML = "";
   } finally {
     activeSessionsInFlight = false;
   }
