@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Session = require("../models/Session");
 const Question = require("../models/Question");
 const { normalizeQuestion } = require("../helpers/normalizeQuestion");
+const { normalizeVariantNumber } = require("../helpers/variants");
 const {
   loadMergedQuestionBank,
   clearMergedQuestionBankCache,
@@ -21,7 +22,7 @@ function safeNormalize(doc, label) {
 }
 
 function normalizeSessionVariant(v) {
-  return Number(v) === 2 ? 2 : 1;
+  return normalizeVariantNumber(v);
 }
 
 /**
@@ -30,7 +31,7 @@ function normalizeSessionVariant(v) {
  */
 function resolveSessionVariant(session) {
   const fromDoc = normalizeSessionVariant(session && session.variant);
-  if (fromDoc === 2) return 2;
+  if (fromDoc !== 1) return fromDoc;
   const qs = session && Array.isArray(session.questions) ? session.questions : [];
   const snapshotSaysV2 = qs.some(
     (q) => q && typeof q === "object" && Number(q.variant) === 2
@@ -328,7 +329,7 @@ function mergeMongoWithBankQuestion(mongoDoc, bankDoc, mergeOpts) {
  * підставляємо з нормалізованого english_task4.
  */
 function patchEnglishTask4FromBank(merged, byIdBank, sessionVariant) {
-  if (sessionVariant === 2) return;
+  if (sessionVariant !== 1) return;
   const t4Raw = byIdBank.get("english_task4");
   if (!t4Raw) return;
   const t4Norm = safeNormalize(t4Raw, "bank:english_task4");
@@ -409,8 +410,8 @@ exports.getQuestions = async (req, res) => {
     let byIdMongo = new Map();
     if (uniqueIds.length > 0) {
       const filter =
-        sessionVariant === 2
-          ? { id: { $in: uniqueIds }, variant: 2 }
+        sessionVariant !== 1
+          ? { id: { $in: uniqueIds }, variant: sessionVariant }
           : {
               id: { $in: uniqueIds },
               $or: [{ variant: 1 }, { variant: { $exists: false } }, { variant: null }],
@@ -429,6 +430,7 @@ exports.getQuestions = async (req, res) => {
     clearVariant2QuestionBankCache();
     const byIdBankV2 = loadVariant2QuestionBankById({ forceReload: true });
 
+    const isCustomVariant = sessionVariant > 2;
     const out = ids.map((id) => {
       const bankAlias = sessionVariant === 2 ? variant2BankLookupId(id) : id;
       const bankQ =
@@ -437,7 +439,9 @@ exports.getQuestions = async (req, res) => {
             byIdBankV2.get(bankAlias) ||
             byIdBank.get(id) ||
             byIdBank.get(bankAlias)
-          : byIdBank.get(id);
+          : isCustomVariant
+            ? undefined // варіанти з адмінки не зливаються з JSON-банками бланків 1 і 2
+            : byIdBank.get(id);
       const mongoDoc = byIdMongo.get(id);
       /** Укр. мова: html у варіантах відповідей і htmlText з JSON-банку завжди актуальніші за копію в Mongo. */
       const bankHtmlFirst = bankQ && String(bankQ.subject || "") === "ukr_language";

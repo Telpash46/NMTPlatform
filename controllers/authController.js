@@ -2,6 +2,7 @@
 const User = require("../models/User");
 const { getTestingOpen, getStudentVariant } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
+const { normalizeVariantNumber } = require("../helpers/variants");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 
 const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
@@ -13,7 +14,7 @@ exports.login = async (req, res) => {
     // Варіант для учнів задає адміністратор («Доступ учнів»); те, що надіслав браузер учня, ігнорується.
     const adminVariant = await getStudentVariant();
     const hasRequestedVariant = variantBody !== undefined && variantBody !== null && String(variantBody).trim() !== "";
-    const requestedVariant = hasRequestedVariant ? (Number(variantBody) === 2 ? 2 : 1) : adminVariant;
+    const requestedVariant = hasRequestedVariant ? normalizeVariantNumber(variantBody) : adminVariant;
     let variant = FORCE_VARIANT_2_LOGINS.has(login) ? 2 : requestedVariant;
     const passwordText = String(password ?? "");
     if (!login) {

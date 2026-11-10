@@ -454,7 +454,7 @@ async function attachElectiveName(session) {
   }
   const sub = await Subject.findById(eid).select("name").lean();
   const slug = sub?.name || "";
-  const variant = plain.variant === 2 ? 2 : 1;
+  const variant = require("../helpers/variants").normalizeVariantNumber(plain.variant);
   return { ...plain, variant, electiveSubject: subjectSlugToDisplay(slug) };
 }
 

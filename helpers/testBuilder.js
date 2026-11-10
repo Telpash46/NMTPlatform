@@ -7,6 +7,7 @@ const testStructurePath = path.join(dataDir, "test_structure.json");
 const Question = require("../models/Question");
 const { normalizeQuestion } = require("./normalizeQuestion");
 const { normalizeSubjectSlug } = require("./subjectSlugs");
+const { normalizeVariantNumber } = require("./variants");
 
 /** Одноразове заповнення variant=1 для документів, створених до появи поля variant. */
 let variantBackfillPromise = null;
@@ -39,8 +40,7 @@ function loadTestStructure() {
 }
 
 function normalizeTestVariant(v) {
-  const n = Number(v);
-  return n === 2 ? 2 : 1;
+  return normalizeVariantNumber(v);
 }
 
 function isEnglishVariant1ContainerQuestion(question, variant) {

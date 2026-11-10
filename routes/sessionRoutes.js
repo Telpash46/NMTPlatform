@@ -104,4 +104,17 @@ router.get("/admin/exam-settings", getExamSettings);
 router.post("/admin/exam-settings", postExamSettings);
 router.post("/admin/set-timer", adminSetTimer);
 
+// «Створення тестів»: варіанти та питання, створені вручну в адмінці
+const testBuilder = require("../controllers/testBuilderController");
+router.get("/admin/test-builder/variants", testBuilder.listVariants);
+router.post("/admin/test-builder/variants", testBuilder.createVariant);
+router.patch("/admin/test-builder/variants/:number", testBuilder.updateVariant);
+router.delete("/admin/test-builder/variants/:number", testBuilder.deleteVariant);
+router.get("/admin/test-builder/questions", testBuilder.listQuestions);
+router.post("/admin/test-builder/questions", testBuilder.createQuestion);
+router.post("/admin/test-builder/questions/reorder", testBuilder.reorderQuestions);
+router.post("/admin/test-builder/questions/:id/duplicate", testBuilder.duplicateQuestion);
+router.put("/admin/test-builder/questions/:id", testBuilder.updateQuestion);
+router.delete("/admin/test-builder/questions/:id", testBuilder.deleteQuestion);
+
 module.exports = router;

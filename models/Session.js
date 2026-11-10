@@ -30,7 +30,7 @@ const sessionSchema = new mongoose.Schema(
     finishedAt: { type: Date, default: null },
     currentBlock: { type: Number, required: true, default: 1 },
     /** Варіант бланка НМТ (1 — день 1, 2 — день 2). Якщо не задано — трактується як 1. */
-    variant: { type: Number, default: 1, enum: [1, 2] },
+    variant: { type: Number, default: 1, min: 1, max: 999 },
     answers: {
       type: Map,
       of: String,

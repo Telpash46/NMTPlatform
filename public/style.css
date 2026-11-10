@@ -360,6 +360,52 @@ button:active {
   .admin-card { animation: none; }
 }
 
+/* ===== Форма входу учня ===== */
+.student-form { animation: exam-closed-in 0.3s ease-out; }
+
+.student-form-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.student-form-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(205, 216, 234, 0) 0%, #cdd8ea 100%);
+}
+
+.student-form-line:last-child { transform: scaleX(-1); }
+
+.student-form-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #3d66bf;
+}
+
+.student-form .admin-field-box input {
+  padding-top: 13px;
+  padding-bottom: 13px;
+  border-radius: 12px;
+  background: #f9fbff;
+}
+
+.student-form .admin-field-box input:focus { background: #fff; }
+
+.student-form-hint {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #7b8aab;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-form { animation: none; }
+}
+
 .link-btn {
   display: block;
   width: auto;

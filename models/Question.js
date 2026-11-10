@@ -59,7 +59,11 @@ const questionSchema = new mongoose.Schema(
       type: Number,
       required: true,
       default: 1,
-      enum: [1, 2],
+      // 1 і 2 — вбудовані бланки; 3+ — варіанти, створені в адмінці
+      validate: {
+        validator: (v) => Number.isInteger(v) && v >= 1 && v <= 999,
+        message: "variant must be an integer from 1 to 999",
+      },
       index: true,
     },
     block: {

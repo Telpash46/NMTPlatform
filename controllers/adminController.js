@@ -14,6 +14,7 @@ const {
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
 const ExamSettings = require("../models/ExamSettings");
 const { getTestingOpen, setTestingOpen, getStudentVariant, setStudentVariant } = require("../helpers/examAccess");
+const { normalizeVariantNumber, isValidVariantNumber, isBuiltinVariant } = require("../helpers/variants");
 const { periodFromReq, getCurrentPeriodId, ensureDefaultPeriod } = require("../helpers/periods");
 const Period = require("../models/Period");
 const { scoreWholeTest } = require("../services/scoringService");
@@ -524,7 +525,7 @@ async function buildAdminRowFromSession(s, opts = {}) {
     className: item.class || user?.class || "—",
     electiveSubject: electiveSlug ? subjectSlugToDisplay(electiveSlug) : user?.electiveSubject || "—",
     electiveSlug,
-    variant: Number(s.variant) === 2 ? 2 : 1,
+    variant: normalizeVariantNumber(s.variant),
     ukrScore: scoreBySlug(scores, "ukr_language"),
     ukrMaxScore: maxScoreBySlug(maxScores, "ukr_language"),
     mathScore: scoreBySlug(scores, "math"),
@@ -623,7 +624,7 @@ exports.getAdminResults = async (req, res) => {
     if (fStatus === "annulled") and.push({ annulled: true });
     else if (fStatus === "finished") and.push({ annulled: { $ne: true } });
     if (fVariant === "1") and.push({ $or: [{ variant: 1 }, { variant: { $exists: false } }, { variant: null }] });
-    else if (fVariant === "2") and.push({ variant: 2 });
+    else if (/^[0-9]+$/.test(fVariant)) and.push({ variant: Number(fVariant) });
     if (fClass || fElective) {
       const uf = {};
       if (fClass) uf.class = new RegExp(escapeRegex(fClass), "i");
@@ -1443,7 +1444,7 @@ exports.exportAnswersXlsx = async (req, res) => {
           ? session.userId.toString()
           : String(session.userId || "");
       const surname = surnameByUserId.get(userId) || "—";
-      const variant = Number(session.variant) === 2 ? 2 : 1;
+      const variant = normalizeVariantNumber(session.variant);
 
       detailedAnswers.forEach((answerRow) => {
         const questionId = String(answerRow.questionId || "");
@@ -1487,7 +1488,7 @@ exports.getExamSettings = async (_req, res) => {
     res.json({
       success: true,
       testingOpen: !!doc.testingOpen,
-      studentVariant: Number(doc.studentVariant) === 2 ? 2 : 1,
+      studentVariant: normalizeVariantNumber(doc.studentVariant),
     });
   } catch (err) {
     console.error("[getExamSettings]", err);
@@ -1495,13 +1496,20 @@ exports.getExamSettings = async (_req, res) => {
   }
 };
 
-/** POST /admin/exam-settings — body: { open?: boolean, variant?: 1 | 2 } (змінюється лише передане) */
+/** POST /admin/exam-settings — body: { open?: boolean, variant?: number } (змінюється лише передане) */
 exports.postExamSettings = async (req, res) => {
   try {
     const body = req.body || {};
     const hasVariant = body.variant !== undefined && body.variant !== null;
-    if (hasVariant && ![1, 2].includes(Number(body.variant))) {
-      return res.status(400).json({ success: false, message: "Варіант має бути 1 або 2" });
+    if (hasVariant) {
+      // дозволені вбудовані 1 і 2 або варіант, створений у «Створення тестів»
+      const n = Number(body.variant);
+      const known =
+        isValidVariantNumber(n) &&
+        (isBuiltinVariant(n) || (await require("../models/TestVariant").exists({ number: n })));
+      if (!known) {
+        return res.status(400).json({ success: false, message: "Такого варіанта не існує" });
+      }
     }
     // запит лише з варіантом не повинен закривати тестування
     if (typeof body.open === "boolean" || !hasVariant) {

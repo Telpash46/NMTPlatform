@@ -274,7 +274,7 @@ var studentId;
 
   function initElectiveWindow2() {
     const u = safeJsonParse(localStorage.getItem("user")) || {};
-    const variantNum = Number(u.variant) === 2 ? 2 : 1;
+    const variantNum = normalizeVariantNumber(u.variant);
     const fullName = `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—";
     const electiveSlug = String(u.electiveSubject || "").trim().toLowerCase();
     const electiveDisplay = electiveDisplayFromSlug(electiveSlug) || "—";
@@ -372,11 +372,17 @@ var studentId;
 
   /* ---------- session start: Вікно 2 → POST /start-session ---------- */
 
+  /** 1 і 2 — вбудовані бланки, 3+ — варіанти з адмінки; некоректне значення трактується як 1. */
+  function normalizeVariantNumber(v) {
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 1 && n <= 999 ? n : 1;
+  }
+
   /** Варіант учня задає адміністратор: беремо його з сесії, а не з того, що збереглося в браузері при вході. */
   function syncUserVariantFromSession(session) {
     if (isServiceTestAccount() || !session) return;
     const v = Number(session.variant);
-    if (v !== 1 && v !== 2) return;
+    if (!Number.isInteger(v) || v < 1) return;
     const u = safeJsonParse(localStorage.getItem("user"));
     if (u && Number(u.variant) !== v) {
       u.variant = v;
@@ -388,7 +394,7 @@ var studentId;
     const slug = getSelectedElectiveSlug();
     const display = electiveDisplayFromSlug(slug);
     const u = safeJsonParse(localStorage.getItem("user")) || {};
-    const variant = Number(u.variant) === 2 ? 2 : 1;
+    const variant = normalizeVariantNumber(u.variant);
 
     if (!slug || !display) {
       alert("Для акаунта не призначено предмет за вибором. Зверніться до адміністратора.");
@@ -519,7 +525,7 @@ var studentId;
       const sessionPayload = await sessionRes.json();
       if (sessionRes.ok && sessionPayload.success) syncUserVariantFromSession(sessionPayload.session);
       const uV = safeJsonParse(localStorage.getItem("user")) || {};
-      const clientVariant = Number(uV.variant) === 2 ? 2 : 1;
+      const clientVariant = normalizeVariantNumber(uV.variant);
 
       if (!sessionRes.ok || !sessionPayload.success) {
         throw new Error("Сесію не знайдено");

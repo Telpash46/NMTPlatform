@@ -56,7 +56,7 @@ function normalizeQuestion(q) {
   if (typeof q.questionNumber === "number" && Number.isFinite(q.questionNumber)) {
     base.questionNumber = q.questionNumber;
   }
-  if (q.variant === 1 || q.variant === 2) {
+  if (Number.isInteger(q.variant) && q.variant >= 1) {
     base.variant = q.variant;
   }
   if (typeof q.task === "number" && Number.isFinite(q.task)) {

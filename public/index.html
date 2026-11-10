@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Вхід | НМТ</title>
-  <link rel="stylesheet" href="/style.css?v=20261110-variant" />
+  <link rel="stylesheet" href="/style.css?v=20261110-forms" />
 </head>
 <body>
   <div class="container">
@@ -31,10 +31,40 @@
         <p class="exam-closed-wait"><span class="exam-closed-dot" aria-hidden="true"></span>Очікуємо відкриття — форма входу з'явиться сама</p>
       </div>
 
-      <form id="loginForm">
-        <input type="text" id="username" placeholder="Логін" required autocomplete="username" />
-        <input type="password" id="password" placeholder="Пароль" required autocomplete="current-password" />
-        <button type="submit">Увійти</button>
+      <form id="loginForm" class="student-form">
+        <div class="student-form-head">
+          <span class="student-form-line" aria-hidden="true"></span>
+          <span class="student-form-title">Вхід для учасника</span>
+          <span class="student-form-line" aria-hidden="true"></span>
+        </div>
+        <label class="admin-field">
+          <span class="admin-field-label">Логін</span>
+          <span class="admin-field-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4.500 20c1.200-3.600 4-5.500 7.500-5.500s6.300 1.900 7.500 5.500" />
+            </svg>
+            <input type="text" id="username" placeholder="Ваш логін" required autocomplete="username" />
+          </span>
+        </label>
+        <label class="admin-field">
+          <span class="admin-field-label">Пароль</span>
+          <span class="admin-field-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.500" y="10.500" width="15" height="10" rx="2.500" />
+              <path d="M8 10.500V7.500a4 4 0 0 1 8 0v3" />
+            </svg>
+            <input type="password" id="password" placeholder="Ваш пароль" required autocomplete="current-password" />
+          </span>
+        </label>
+        <button type="submit" class="admin-submit">
+          Увійти
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="M13 6l6 6-6 6" />
+          </svg>
+        </button>
+        <p class="student-form-hint">Логін і пароль видає організатор тестування</p>
       </form>
     </div>
 
@@ -117,6 +147,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261110-variant"></script>
+  <script src="/login.js?v=20261110-forms"></script>
 </body>
 </html>
