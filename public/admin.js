@@ -1582,6 +1582,59 @@ document.getElementById("periodCurrentBtn")?.addEventListener("click", async () 
   }
 });
 
+// ===== Розподіл поточних записів за сесіями (разова операція) =====
+async function runSplit(dryRun) {
+  const status = document.getElementById("splitStatus");
+  const val = (id) => String(document.getElementById(id)?.value || "").trim();
+  const payload = {
+    year: val("splitYear"),
+    sessions: [
+      { name: val("splitName1"), date: val("splitDate1") },
+      { name: val("splitName2"), date: val("splitDate2") },
+    ],
+    noResultsUsersTo: Number(val("splitNoResults")) === 0 ? 0 : 1,
+    dryRun,
+  };
+  if (!dryRun) {
+    const ok = window.confirm(
+      `Перенести ВСІ наявні записи у ${payload.year} і розкласти по сесіях за датою? Дію складно скасувати.`
+    );
+    if (!ok) return;
+  }
+  const btns = [document.getElementById("splitPreviewBtn"), document.getElementById("splitApplyBtn")];
+  btns.forEach((b) => b && (b.disabled = true));
+  if (status) status.textContent = dryRun ? "Рахуємо…" : "Переносимо…";
+  try {
+    const res = await fetch("/admin/periods/split-by-date", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    const p = data.preview;
+    const lines = p.sessions.map(
+      (s) => `${p.year} · ${s.name}: результатів ${s.results} (у цей день: ${s.onTheDay}), учнів ${s.students}`
+    );
+    lines.push(`Результатів поза двома датами (віднесено до найближчої сесії): ${p.outsideDays}`);
+    lines.push(`Учнів, що проходили в обох сесіях (залишено в останній): ${p.studentsInBoth}`);
+    lines.push(`Учнів без результатів: ${p.studentsWithoutResults} → ${p.studentsWithoutResultsTo}`);
+    if (data.dryRun) {
+      status.textContent = "Попередній перегляд (нічого не змінено):\n" + lines.join("\n");
+    } else {
+      status.textContent = "Готово.\n" + lines.join("\n");
+      await loadPeriods();
+      reloadForPeriod();
+    }
+  } catch (err) {
+    if (status) status.textContent = "Помилка: " + String(err.message || err);
+  } finally {
+    btns.forEach((b) => b && (b.disabled = false));
+  }
+}
+document.getElementById("splitPreviewBtn")?.addEventListener("click", () => runSplit(true));
+document.getElementById("splitApplyBtn")?.addEventListener("click", () => runSplit(false));
+
 setLoaderProgress(12);
 
 // Спочатку періоди (визначають, які дані показувати), потім усі дані паралельно.

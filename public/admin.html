@@ -1964,6 +1964,19 @@
       .period-switch > svg { display: none; }
       .period-switch select { max-width: 52vw; }
     }
+
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin: 8px 0 14px;
+    }
+    .split-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+    .split-grid input, .split-grid select {
+      height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem;
+    }
+    #splitStatus { white-space: pre-line; line-height: 1.6; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2382,6 +2395,39 @@
         <div class="card card-hover">
           <div class="card-head">
             <div class="card-ic">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title">Розподіл поточних записів за сесіями</h3>
+              <p class="card-desc">
+                Переносить усі наявні результати й облікові записи у навчальний рік та розкладає їх по двох сесіях за датою
+                проходження тесту. Спочатку натисніть «Попередній перегляд» — змін не буде.
+              </p>
+            </div>
+          </div>
+          <div class="split-grid">
+            <label>Навчальний рік<input type="text" id="splitYear" value="2025/2026" /></label>
+            <label>Назва 1-ї сесії<input type="text" id="splitName1" value="Перша сесія" /></label>
+            <label>Дата 1-ї сесії<input type="date" id="splitDate1" value="2026-04-23" /></label>
+            <label>Назва 2-ї сесії<input type="text" id="splitName2" value="Друга сесія" /></label>
+            <label>Дата 2-ї сесії<input type="date" id="splitDate2" value="2026-05-27" /></label>
+            <label>Учні без результатів →
+              <select id="splitNoResults">
+                <option value="1">у 2-гу сесію</option>
+                <option value="0">у 1-шу сесію</option>
+              </select>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="splitPreviewBtn" class="btn-admin secondary">Попередній перегляд</button>
+            <button type="button" id="splitApplyBtn" class="btn-admin">Виконати перенос</button>
+          </div>
+          <div id="splitStatus" class="status-line"></div>
+        </div>
+
+        <div class="card card-hover">
+          <div class="card-head">
+            <div class="card-ic">
               <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
             <div>
@@ -2446,6 +2492,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260926-periods"></script>
+  <script defer src="/admin.js?v=20260927-split"></script>
 </body>
 </html>

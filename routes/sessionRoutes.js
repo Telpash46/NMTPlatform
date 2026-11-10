@@ -37,6 +37,7 @@ const {
   getPeriods,
   createPeriod,
   setCurrentPeriod,
+  splitPeriodsByDate,
   exportAnswersXlsx,
 } = require("../controllers/adminController");
 
@@ -56,6 +57,7 @@ router.get("/admin/stats", (req, res) => serveCached(req, res, getAdminStats, "s
 router.get("/admin/periods", getPeriods);
 router.post("/admin/periods", createPeriod);
 router.post("/admin/periods/:id/current", setCurrentPeriod);
+router.post("/admin/periods/split-by-date", splitPeriodsByDate);
 router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);

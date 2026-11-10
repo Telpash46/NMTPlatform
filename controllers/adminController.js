@@ -1605,3 +1605,119 @@ exports.setCurrentPeriod = async (req, res) => {
     res.status(500).json({ success: false, message: "Не вдалося змінити поточний період" });
   }
 };
+
+/**
+ * POST /admin/periods/split-by-date — одноразовий перенос поточних даних у навчальний рік із кількома сесіями.
+ * body: { year, sessions: [{ name, date: "YYYY-MM-DD" }, { name, date }], noResultsUsersTo: 0|1, dryRun }
+ *  - сесії (результати) розподіляються за датою старту: до середини між днями → 1-ша сесія, після → 2-га;
+ *  - учень потрапляє в період своєї останньої сесії; без жодної сесії — у вказану (за замовчуванням 2-гу);
+ *  - 2-га сесія стає поточною, порожній автоматично створений період видаляється.
+ */
+exports.splitPeriodsByDate = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const year = String(body.year || "").trim().slice(0, 20);
+    const specs = Array.isArray(body.sessions) ? body.sessions.slice(0, 2) : [];
+    if (!year || specs.length !== 2) {
+      return res.status(400).json({ success: false, message: "Вкажіть навчальний рік і дві сесії (назва та дата)." });
+    }
+    const parsed = specs.map((s) => {
+      const name = String(s && s.name || "").trim().slice(0, 80);
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s && s.date || ""));
+      if (!name || !m) return null;
+      // Київський час: у квітні–травні UTC+3
+      const dayStart = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+03:00`);
+      if (Number.isNaN(dayStart.getTime())) return null;
+      return { name, dayStart, dayEnd: new Date(dayStart.getTime() + 24 * 3600 * 1000) };
+    });
+    if (parsed.some((p) => !p)) {
+      return res.status(400).json({ success: false, message: "Некоректна назва або дата сесії." });
+    }
+    if (parsed[1].dayStart <= parsed[0].dayStart) {
+      return res.status(400).json({ success: false, message: "Друга сесія має бути пізніше першої." });
+    }
+    const dryRun = body.dryRun !== false; // за замовчуванням — лише попередній перегляд
+    const noResultsTo = Number(body.noResultsUsersTo) === 0 ? 0 : 1;
+    const mid = new Date((parsed[0].dayEnd.getTime() + parsed[1].dayStart.getTime()) / 2);
+
+    const onDay = (p) => ({ startedAt: { $gte: p.dayStart, $lt: p.dayEnd } });
+    const [s1, s2, s1exact, s2exact, sTotal] = await Promise.all([
+      Session.countDocuments({ startedAt: { $lt: mid } }),
+      Session.countDocuments({ startedAt: { $gte: mid } }),
+      Session.countDocuments(onDay(parsed[0])),
+      Session.countDocuments(onDay(parsed[1])),
+      Session.countDocuments({}),
+    ]);
+
+    // останній старт сесії кожного користувача
+    const lastByUser = await Session.aggregate([
+      { $group: { _id: "$userId", last: { $max: "$startedAt" }, first: { $min: "$startedAt" } } },
+    ]);
+    const u1 = [];
+    const u2 = [];
+    let both = 0;
+    lastByUser.forEach((x) => {
+      if (!x._id) return;
+      (x.last < mid ? u1 : u2).push(x._id);
+      if (x.first < mid && x.last >= mid) both += 1;
+    });
+    const withSessions = new Set(lastByUser.map((x) => String(x._id)));
+    const usersTotal = await User.countDocuments({});
+    const noSessions = usersTotal - u1.length - u2.length;
+
+    const preview = {
+      year,
+      sessions: [
+        { name: parsed[0].name, results: s1, onTheDay: s1exact, students: u1.length },
+        { name: parsed[1].name, results: s2, onTheDay: s2exact, students: u2.length },
+      ],
+      outsideDays: sTotal - s1exact - s2exact,
+      studentsInBoth: both,
+      studentsWithoutResults: noSessions,
+      studentsWithoutResultsTo: parsed[noResultsTo].name,
+    };
+    if (dryRun) return res.json({ success: true, dryRun: true, preview });
+
+    // --- застосування ---
+    const periods = [];
+    for (const p of parsed) {
+      let doc = await Period.findOne({ year, name: p.name });
+      if (!doc) doc = await Period.create({ year, name: p.name, isCurrent: false });
+      periods.push(doc);
+    }
+    const [p1, p2] = periods;
+
+    await Session.updateMany({ startedAt: { $lt: mid } }, { $set: { periodId: p1._id } });
+    await Session.updateMany({ startedAt: { $gte: mid } }, { $set: { periodId: p2._id } });
+
+    const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+    for (const part of chunk(u1, 1000)) await User.updateMany({ _id: { $in: part } }, { $set: { periodId: p1._id } });
+    for (const part of chunk(u2, 1000)) await User.updateMany({ _id: { $in: part } }, { $set: { periodId: p2._id } });
+    const withIds = [...withSessions].filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id));
+    await User.updateMany(
+      { _id: { $nin: withIds } },
+      { $set: { periodId: periods[noResultsTo]._id } }
+    );
+
+    // 2-га сесія — поточна; зайві порожні періоди (наприклад, створений автоматично) прибираємо
+    await Period.updateMany({}, { $set: { isCurrent: false } });
+    await Period.updateOne({ _id: p2._id }, { $set: { isCurrent: true } });
+    const keep = new Set([String(p1._id), String(p2._id)]);
+    const others = await Period.find({ _id: { $nin: [p1._id, p2._id] } }).lean();
+    const removed = [];
+    for (const o of others) {
+      const [uc, sc] = await Promise.all([
+        User.countDocuments({ periodId: o._id }),
+        Session.countDocuments({ periodId: o._id }),
+      ]);
+      if (uc === 0 && sc === 0 && !keep.has(String(o._id))) {
+        await Period.deleteOne({ _id: o._id });
+        removed.push(`${o.year} · ${o.name}`);
+      }
+    }
+    return res.json({ success: true, dryRun: false, preview, removedEmptyPeriods: removed });
+  } catch (err) {
+    console.error("[splitPeriodsByDate]", err);
+    res.status(500).json({ success: false, message: "Не вдалося виконати перенос" });
+  }
+};
