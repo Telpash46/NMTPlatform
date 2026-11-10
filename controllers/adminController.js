@@ -1862,3 +1862,39 @@ exports.moveRecordsToPeriod = async (req, res) => {
     res.status(500).json({ success: false, message: "Не вдалося перенести записи" });
   }
 };
+
+function cleanIds(list, max = 1000) {
+  return (Array.isArray(list) ? list : [])
+    .map(String)
+    .filter((x) => mongoose.isValidObjectId(x))
+    .slice(0, max);
+}
+
+/** POST /admin/results/bulk-delete — body: { ids: [sessionId...] } */
+exports.bulkDeleteResults = async (req, res) => {
+  try {
+    const ids = cleanIds(req.body && req.body.ids);
+    if (!ids.length) return res.status(400).json({ success: false, message: "Не вибрано жодного запису." });
+    const r = await Session.deleteMany({ _id: { $in: ids } });
+    res.json({ success: true, deleted: r.deletedCount || 0 });
+  } catch (err) {
+    console.error("[bulkDeleteResults]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити записи" });
+  }
+};
+
+/**
+ * POST /admin/students/bulk-delete — body: { ids: [userId...] }
+ * Облікові записи деактивуються (isActive=false) і зникають зі списку; результати тестів зберігаються.
+ */
+exports.bulkDeleteStudents = async (req, res) => {
+  try {
+    const ids = cleanIds(req.body && req.body.ids);
+    if (!ids.length) return res.status(400).json({ success: false, message: "Не вибрано жодного запису." });
+    const r = await User.updateMany({ _id: { $in: ids } }, { $set: { isActive: false } });
+    res.json({ success: true, deleted: r.modifiedCount || 0 });
+  } catch (err) {
+    console.error("[bulkDeleteStudents]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити облікові записи" });
+  }
+};

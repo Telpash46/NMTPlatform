@@ -1549,6 +1549,35 @@ async function moveRecords(type, ids) {
   }
 }
 
+/** Масове видалення вибраних записів із плаваючої панелі. */
+async function bulkDelete(type, ids) {
+  if (!ids.length) return;
+  const text =
+    type === "results"
+      ? `Видалити результати тестування: ${ids.length}? Дію не можна скасувати.`
+      : `Видалити облікових записів учнів: ${ids.length}?\nЇх буде деактивовано й прибрано зі списку (результати тестів збережуться).`;
+  if (!window.confirm(text)) return;
+  const btn = bulkBar && bulkBar.querySelector('[data-act="delete"]');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(type === "results" ? "/admin/results/bulk-delete" : "/admin/students/bulk-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося видалити");
+    (type === "results" ? selectedResults : selectedStudents).clear();
+    await loadPeriods();
+    reloadForPeriod();
+    refreshBulkBar();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // --- Плаваюча панель дій над вибраними ---
 let bulkBar = null;
 function refreshBulkBar() {
@@ -1558,6 +1587,7 @@ function refreshBulkBar() {
     bulkBar.innerHTML = `
       <span class="bulk-count"></span>
       <button type="button" class="btn-admin" data-act="move">${ICON_MOVE}<span>Перенести</span></button>
+      <button type="button" class="delete-btn bulk-delete" data-act="delete">${ICON_TRASH}<span>Видалити</span></button>
       <button type="button" class="btn-admin secondary" data-act="clear">Зняти вибір</button>`;
     document.body.appendChild(bulkBar);
     bulkBar.addEventListener("click", (e) => {
@@ -1565,6 +1595,7 @@ function refreshBulkBar() {
       const ctx = bulkBar.dataset.ctx;
       const set = ctx === "students" ? selectedStudents : selectedResults;
       if (act === "move") moveRecords(ctx, [...set]);
+      if (act === "delete") bulkDelete(ctx, [...set]);
       if (act === "clear") {
         set.clear();
         document

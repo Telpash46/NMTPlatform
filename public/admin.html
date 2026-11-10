@@ -2458,6 +2458,10 @@
     .matrix-table tbody tr:last-child td.res-cell { border-bottom: none; }
     .matrix-table td.res-click:hover { filter: brightness(0.93); }
     .matrix-table .mx-num { padding: 0 12px; height: 42px; vertical-align: middle; }
+
+    .bulk-bar .bulk-delete { height: 36px; padding: 0 14px; font-size: 0.86rem; }
+    .bulk-bar .bulk-delete span { display: inline !important; }
+    .bulk-bar .bulk-delete:hover { background: var(--danger); color: #fff; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2977,6 +2981,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261009-cells"></script>
+  <script defer src="/admin.js?v=20261010-bulkdel"></script>
 </body>
 </html>

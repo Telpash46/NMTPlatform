@@ -41,6 +41,8 @@ const {
   updatePeriod,
   deletePeriod,
   moveRecordsToPeriod,
+  bulkDeleteResults,
+  bulkDeleteStudents,
   exportAnswersXlsx,
 } = require("../controllers/adminController");
 
@@ -64,6 +66,8 @@ router.post("/admin/periods/split-by-date", splitPeriodsByDate);
 router.post("/admin/periods/:id", updatePeriod);
 router.delete("/admin/periods/:id", deletePeriod);
 router.post("/admin/move", moveRecordsToPeriod);
+router.post("/admin/results/bulk-delete", bulkDeleteResults);
+router.post("/admin/students/bulk-delete", bulkDeleteStudents);
 router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
