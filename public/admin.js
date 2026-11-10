@@ -837,8 +837,9 @@ function appendResultRows(results, offset) {
   });
 }
 
-const RESULTS_PAGE = 1;
-const RESULTS_BG_CHUNK = 1;
+const RESULTS_PAGE = 5;
+const RESULTS_BG_CHUNK_MAX = 50;
+let resultsChunk = 10; // розмір порції росте (10 → 20 → 40 → 50), щоб довантажувати швидше
 let resultsTotal = 0;
 let resultsLoadingMore = false;
 let resultsAutoStop = false;
@@ -908,6 +909,7 @@ function paintResults() {
 /** Перший результат одразу; далі автоматично по одному, рядки додаються наприкінці без перемальовування. */
 async function loadAdminResults() {
   const token = ++resultsLoadToken;
+  resultsChunk = 10;
   resultsLoadingMore = true;
   try {
     const data = await fetchResultsPage(0, RESULTS_PAGE);
@@ -917,7 +919,7 @@ async function loadAdminResults() {
     resultsAutoStop = false;
     resultsLoadingMore = false;
     paintResults();
-    setTimeout(maybeLoadMoreResults, 80);
+    setTimeout(maybeLoadMoreResults, 0);
   } catch (error) {
     if (token !== resultsLoadToken) return;
     resultsLoadingMore = false;
@@ -934,7 +936,8 @@ async function loadMoreResults() {
   updateResultsLoadingUI();
   const token = resultsLoadToken;
   try {
-    const data = await fetchResultsPage(allResults.length, RESULTS_BG_CHUNK);
+    const data = await fetchResultsPage(allResults.length, resultsChunk);
+    resultsChunk = Math.min(RESULTS_BG_CHUNK_MAX, resultsChunk * 2);
     if (token !== resultsLoadToken) return;
     const rows = Array.isArray(data.results) ? data.results : [];
     const offset = allResults.length;
@@ -954,7 +957,7 @@ async function loadMoreResults() {
     if (token === resultsLoadToken) {
       resultsLoadingMore = false;
       updateResultsLoadingUI();
-      setTimeout(maybeLoadMoreResults, 80);
+      setTimeout(maybeLoadMoreResults, 0);
     }
   }
 }
