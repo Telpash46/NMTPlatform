@@ -1008,34 +1008,83 @@ recalculateFinishedBtn?.addEventListener("click", async () => {
   }
 });
 
-function renderStudentsTable(list) {
-  studentsBody.innerHTML = "";
-  list.forEach((row) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
+const STUDENTS_PAGE = 200;
+let studentsShown = STUDENTS_PAGE;
+let studentsQuery = "";
+
+function filteredStudents() {
+  const q = String(studentsQuery || "").trim().toLowerCase();
+  if (!q) return allStudents;
+  return allStudents.filter((r) =>
+    `${r.fullName} ${r.className} ${r.login}`.toLowerCase().includes(q)
+  );
+}
+
+function renderStudentsTable() {
+  const list = filteredStudents();
+  const part = list.slice(0, studentsShown);
+  const html = part
+    .map(
+      (row) => `<tr>
       <td>${escapeCell(row.fullName || "—")}</td>
       <td>${escapeCell(row.className || "—")}</td>
       <td>${escapeCell(row.electiveSubject || "—")}</td>
       <td>${escapeCell(row.login || "—")}</td>
       <td><strong>${escapeCell(row.password || "—")}</strong></td>
       <td>${escapeCell(formatDate(row.createdAt))}</td>
-    `;
-    studentsBody.appendChild(tr);
-  });
+    </tr>`
+    )
+    .join("");
+  studentsBody.innerHTML = html;
+  const more = document.getElementById("studentsMoreBtn");
+  if (more) {
+    const left = list.length - part.length;
+    more.classList.toggle("hidden", left <= 0);
+    more.textContent = `Показати ще (${Math.min(left, STUDENTS_PAGE)} з ${left})`;
+  }
 }
 
+let studentsLoadToken = 0;
 async function loadAdminStudents() {
   if (!studentsStatus || !studentsBody) return;
+  const token = ++studentsLoadToken;
   try {
-    const response = await fetch("/admin/students");
-    const data = await response.json();
-    if (!response.ok || data.success === false) {
-      throw new Error(data.message || "Не вдалося отримати користувачів");
+    const FIRST = 200;
+    const CHUNK = 1000;
+    const fetchPage = async (skip, limit) => {
+      const response = await fetch(`/admin/students?limit=${limit}&skip=${skip}`);
+      const data = await response.json();
+      if (!response.ok || data.success === false) {
+        throw new Error(data.message || "Не вдалося отримати користувачів");
+      }
+      return data;
+    };
+    const first = await fetchPage(0, FIRST);
+    if (token !== studentsLoadToken) return;
+    let loaded = Array.isArray(first.students) ? first.students : [];
+    const total = Number(first.total) || loaded.length;
+    allStudents = loaded;
+    studentsShown = STUDENTS_PAGE;
+    studentsStatus.textContent =
+      loaded.length < total ? `Завантажено ${loaded.length} з ${total}…` : `Користувачів: ${total}`;
+    renderStudentsTable();
+
+    let skip = FIRST;
+    while (loaded.length < total) {
+      const page = await fetchPage(skip, CHUNK);
+      if (token !== studentsLoadToken) return;
+      const rows = Array.isArray(page.students) ? page.students : [];
+      if (!rows.length) break;
+      loaded = loaded.concat(rows);
+      skip += CHUNK;
+      allStudents = loaded;
+      studentsStatus.textContent =
+        loaded.length < total ? `Завантажено ${loaded.length} з ${total}…` : `Користувачів: ${total}`;
     }
-    allStudents = Array.isArray(data.students) ? data.students : [];
+    allStudents = loaded;
     statsLoaded.students = true;
     studentsStatus.textContent = `Користувачів: ${allStudents.length}`;
-    renderStudentsTable(allStudents);
+    renderStudentsTable();
     updateOverviewStats();
   } catch (error) {
     console.error("Помилка завантаження користувачів:", error);
@@ -1043,6 +1092,16 @@ async function loadAdminStudents() {
     studentsBody.innerHTML = "";
   }
 }
+
+document.getElementById("studentsMoreBtn")?.addEventListener("click", () => {
+  studentsShown += STUDENTS_PAGE;
+  renderStudentsTable();
+});
+document.getElementById("studentsSearchInput")?.addEventListener("input", (e) => {
+  studentsQuery = e.target.value;
+  studentsShown = STUDENTS_PAGE;
+  renderStudentsTable();
+});
 
 if (exportXlsxBtn) {
   exportXlsxBtn.addEventListener("click", () => {

@@ -1109,14 +1109,23 @@ exports.postImportStudents = async (req, res) => {
 };
 
 /** GET /admin/students — список створених учнів (логін/пароль для адмінки) */
-exports.getAdminStudents = async (_req, res) => {
+exports.getAdminStudents = async (req, res) => {
   try {
-    const users = await User.find({
+    const filter = {
       isActive: { $ne: false },
       $or: [{ role: { $exists: false } }, { role: "student" }],
-    })
-      .sort({ createdAt: -1, surname: 1, name: 1 })
-      .lean();
+    };
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 2000);
+    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+    let query = User.find(filter)
+      .select("name surname class electiveSubject login password createdAt")
+      .sort({ createdAt: -1, _id: -1 });
+    if (skip) query = query.skip(skip);
+    if (limit) query = query.limit(limit);
+    const [users, total] = await Promise.all([
+      query.lean(),
+      limit ? User.countDocuments(filter) : Promise.resolve(null),
+    ]);
 
     const rows = users.map((u) => ({
       id: String(u._id),
@@ -1128,7 +1137,7 @@ exports.getAdminStudents = async (_req, res) => {
       createdAt: u.createdAt || null,
     }));
 
-    res.json({ success: true, students: rows });
+    res.json({ success: true, students: rows, total: total != null ? total : rows.length });
   } catch (err) {
     console.error("[getAdminStudents]", err);
     res.status(500).json({ success: false, students: [] });

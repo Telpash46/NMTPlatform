@@ -2152,6 +2152,10 @@
             </button>
           </div>
           <div id="studentsStatus" class="status-line">Завантаження...</div>
+          <div class="search-input">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="studentsSearchInput" placeholder="Пошук: ПІБ, клас, логін" autocomplete="off" />
+          </div>
           <div class="table-scroll">
             <table>
               <thead>
@@ -2166,6 +2170,9 @@
               </thead>
               <tbody id="studentsBody"></tbody>
             </table>
+          </div>
+          <div class="btn-row" style="margin-top:12px">
+            <button type="button" id="studentsMoreBtn" class="btn-admin secondary hidden">Показати ще</button>
           </div>
         </div>
       </section>
@@ -2278,6 +2285,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260918-stats2"></script>
+  <script defer src="/admin.js?v=20260919-students"></script>
 </body>
 </html>
