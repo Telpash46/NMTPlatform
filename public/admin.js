@@ -1997,9 +1997,9 @@ function renderPopupAnswers() {
       }
       const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
       const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-      body += `<td class="res-cell res-${st} res-click" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(
+      body += `<td class="res-td res-click" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(
         String(a.status || "")
-      )} — натисніть, щоб побачити питання">${sym}</td>`;
+      )} — натисніть, щоб побачити питання"><span class="res-chip res-${st}">${sym}</span></td>`;
     });
     body += "</tr>";
   }
@@ -2018,6 +2018,104 @@ function renderPopupAnswers() {
         <tbody>${body}</tbody>
       </table>
     </div>`;
+}
+
+// ===== Показ питання (HTML з банку) =====
+const HTML_TAG_RE = /<\/?[a-z][\s\S]*?>/i;
+
+/** Видаляє небезпечні елементи/атрибути з HTML банку питань перед вставкою. */
+function sanitizeHtml(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  doc.querySelectorAll("script,style,iframe,object,embed,link,meta,base,form,input,button,textarea,select").forEach((n) => n.remove());
+  doc.body.querySelectorAll("*").forEach((el) => {
+    [...el.attributes].forEach((attr) => {
+      const name = attr.name.toLowerCase();
+      const val = String(attr.value || "").trim().toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc") el.removeAttribute(attr.name);
+      else if ((name === "href" || name === "src" || name === "xlink:href") && /^(javascript|data:text\/html|vbscript)/.test(val)) {
+        el.removeAttribute(attr.name);
+      }
+    });
+    if (el.tagName === "A") {
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
+    }
+  });
+  return doc.body.innerHTML;
+}
+
+/** Текст з банку: якщо там HTML — рендеримо (очищений), інакше екрануємо зі збереженням переносів. */
+function richText(value) {
+  const s = String(value ?? "");
+  if (!s.trim()) return "";
+  if (HTML_TAG_RE.test(s) || /&[a-z]+;|&#\d+;/i.test(s)) return sanitizeHtml(s);
+  return escapeCell(s).replace(/\n/g, "<br>");
+}
+
+function imgUrl(p) {
+  const s = String(p || "").trim();
+  if (!s) return "";
+  if (/^(https?:)?\/\//i.test(s) || s.startsWith("/") || s.startsWith("data:image/")) return s;
+  return "/" + s.replace(/^\.?\//, "");
+}
+
+function optionHtml(o) {
+  const parts = [];
+  const body = o.html || o.text;
+  if (body) parts.push(`<span class="opt-text">${richText(body)}</span>`);
+  if (o.image) parts.push(`<img class="opt-img" src="${escapeCell(imgUrl(o.image))}" alt="" loading="lazy" />`);
+  return parts.join("") || "—";
+}
+
+function tokensOf(s) {
+  return String(s ?? "")
+    .split(/[\s,;]+/)
+    .map((x) => x.trim().toUpperCase())
+    .filter(Boolean);
+}
+
+function renderOptionList(title, list, correctAnswer, userAnswer) {
+  if (!Array.isArray(list) || !list.length) return "";
+  const correct = new Set(tokensOf(correctAnswer));
+  const user = new Set(tokensOf(userAnswer));
+  const items = list
+    .map((o) => {
+      const key = String(o.key || "").toUpperCase();
+      const isCorrect = key && correct.has(key);
+      const isUser = key && user.has(key);
+      return `<li class="opt ${isCorrect ? "opt-correct" : ""} ${isUser ? "opt-user" : ""}">
+        <span class="opt-key">${escapeCell(o.key || "•")}</span>
+        <span class="opt-body">${optionHtml(o)}</span>
+        ${isUser ? '<span class="opt-tag">відповідь учня</span>' : ""}
+        ${isCorrect ? '<span class="opt-tag opt-tag-ok">правильна</span>' : ""}
+      </li>`;
+    })
+    .join("");
+  return `<div class="qd-block"><div class="qd-label">${escapeCell(title)}</div><ul class="opt-list">${items}</ul></div>`;
+}
+
+/** Повний вигляд питання: умова (HTML), картинки, варіанти. */
+function renderQuestionBody(a) {
+  const stem = richText(a.questionHtml || a.question);
+  const after = richText(a.afterHtml);
+  const instruction = richText(a.instructionHtml);
+  const images = (a.images || [])
+    .map((p) => `<img class="qd-img" src="${escapeCell(imgUrl(p))}" alt="" loading="lazy" />`)
+    .join("");
+  return `
+    <div class="qd-block">
+      <div class="qd-label">Питання</div>
+      <div class="qd-text rich">
+        ${instruction ? `<div class="qd-instruction">${instruction}</div>` : ""}
+        ${stem || "—"}
+        ${images ? `<div class="qd-images">${images}</div>` : ""}
+        ${after ? `<div>${after}</div>` : ""}
+      </div>
+    </div>
+    ${renderOptionList("Варіанти", a.options, a.correctAnswer, a.userAnswer)}
+    ${renderOptionList("Ліва колонка", a.leftItems)}
+    ${renderOptionList("Права колонка", a.rightItems)}
+    ${renderOptionList("Елементи", a.items)}`;
 }
 
 // --- Інформація про питання (клік на номер) ---
@@ -2059,7 +2157,7 @@ function openQuestionDialog(qid) {
         ${a.reviewed ? '<span class="chip chip-soft">перевірено вручну</span>' : ""}
         <span class="chip chip-soft">ID: ${escapeCell(String(a.questionId))}</span>
       </div>
-      <div class="qd-block"><div class="qd-label">Текст питання</div><div class="qd-text">${escapeCell(String(a.question || "—"))}</div></div>
+      ${renderQuestionBody(a)}
       <div class="qd-answers">
         <div class="qd-block"><div class="qd-label">Відповідь учня</div><div class="qd-ans ${st}">${escapeCell(String(a.userAnswer ?? "—"))}</div></div>
         <div class="qd-block"><div class="qd-label">Правильна відповідь</div><div class="qd-ans ok">${escapeCell(String(a.correctAnswer ?? "—"))}</div></div>

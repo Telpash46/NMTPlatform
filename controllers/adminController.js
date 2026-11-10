@@ -261,6 +261,17 @@ function getSessionManualReviewObject(session) {
   return {};
 }
 
+function mapQuestionOptions(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((o) =>
+      o && typeof o === "object"
+        ? { key: String(o.key ?? ""), text: String(o.text ?? ""), html: o.html ? String(o.html) : "", image: o.image ? String(o.image) : "" }
+        : { key: "", text: String(o ?? ""), html: "", image: "" }
+    )
+    .slice(0, 40);
+}
+
 function buildDetailedAnswersFromSession(session) {
   const answersMap = getSessionAnswersObject(session);
   const reviewMap = getSessionManualReviewObject(session);
@@ -301,6 +312,20 @@ function buildDetailedAnswersFromSession(session) {
         questionNumber: Number(q.questionNumber) || null,
         subject: subjectSlugToDisplay(String(q.subject || "")) || String(q.subject || "—"),
         type: String(q.type || ""),
+        // дані для показу самого питання у вікні адмінки (HTML рендериться на клієнті після очищення)
+        questionHtml:
+          typeof q.htmlText === "string" && q.htmlText.trim()
+            ? q.htmlText
+            : q.questionStemUseHtml
+            ? String(q.questionText || "")
+            : "",
+        afterHtml: String(q.questionTextAfterImage || ""),
+        instructionHtml: String(q.instructionHtml || ""),
+        images: [q.imagePath, ...(Array.isArray(q.images) ? q.images : [])].filter((x) => typeof x === "string" && x),
+        options: mapQuestionOptions(q.options),
+        leftItems: mapQuestionOptions(q.leftItems),
+        rightItems: mapQuestionOptions(q.rightItems),
+        items: mapQuestionOptions(q.items),
         question: String(q.questionText || q.question || "").trim() || "—",
         userAnswer: formatAnswerForAdmin(userRaw),
         correctAnswer: formatAnswerForAdmin(
