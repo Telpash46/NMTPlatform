@@ -831,8 +831,8 @@ function renderTable(results) {
   });
 }
 
-const RESULTS_PAGE = 10;
-const RESULTS_BG_CHUNK = 20;
+const RESULTS_PAGE = 2;
+const RESULTS_BG_CHUNK = 2;
 let resultsTotal = 0;
 let resultsLoadingMore = false;
 let resultsAutoStop = false;
