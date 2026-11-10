@@ -1841,6 +1841,55 @@
     .btn-admin:active { transform: scale(0.97); }
     .status-line { display: flex; align-items: center; gap: 8px; }
     .status-line:empty { display: none; }
+
+    /* ===== Індикатор поступового завантаження ===== */
+    .load-progress {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 10px 0 12px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-2);
+    }
+    .load-progress-bar {
+      flex: 1;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+    .load-progress-bar > span {
+      display: block;
+      height: 100%;
+      width: 0;
+      border-radius: inherit;
+      background: var(--btn-grad);
+      background-size: 200% 100%;
+      animation: load-slide 1.4s linear infinite;
+      transition: width 0.35s ease;
+    }
+    .load-progress-text {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .skeleton-row td { padding: 14px 12px; }
+    .skeleton-line {
+      height: 14px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+      background-size: 300% 100%;
+      animation: skeleton-shimmer 1.2s ease-in-out infinite;
+    }
+    @keyframes skeleton-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+    @keyframes load-slide { 0% { background-position: 0 0; } 100% { background-position: -200% 0; } }
+    @media (max-width: 600px) {
+      .load-progress { flex-direction: column; align-items: stretch; gap: 6px; }
+      .load-progress-text { white-space: normal; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2207,6 +2256,10 @@
             />
           </div>
           <div id="resultsSummary" class="results-summary"></div>
+          <div id="resultsProgress" class="load-progress hidden" role="status" aria-live="polite">
+            <div class="load-progress-bar"><span id="resultsProgressFill"></span></div>
+            <div class="load-progress-text" id="resultsProgressText">Завантаження результатів…</div>
+          </div>
           <div class="table-scroll">
             <table id="resultsTable">
               <thead id="resultsHead"></thead>
@@ -2288,6 +2341,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260922-by2"></script>
+  <script defer src="/admin.js?v=20260923-by1"></script>
 </body>
 </html>

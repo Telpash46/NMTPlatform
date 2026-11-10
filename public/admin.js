@@ -686,7 +686,13 @@ function renderTable(results) {
     return;
   }
 
-  results.forEach((report, index) => {
+  appendResultRows(results, 0);
+}
+
+/** Додає рядки таблиці результатів (offset — зсув нумерації при дозавантаженні). */
+function appendResultRows(results, offset) {
+  results.forEach((report, rawIndex) => {
+    const index = rawIndex + offset;
     const row = document.createElement("tr");
     const annulled = isAnnulledStatus(report.status);
     if (resultsViewMode === "new" && annulled) {
@@ -831,22 +837,42 @@ function renderTable(results) {
   });
 }
 
-const RESULTS_PAGE = 2;
-const RESULTS_BG_CHUNK = 2;
+const RESULTS_PAGE = 1;
+const RESULTS_BG_CHUNK = 1;
 let resultsTotal = 0;
 let resultsLoadingMore = false;
 let resultsAutoStop = false;
-let resultsPaintedCount = 0;
-let resultsLastPaint = 0;
 
-function updateResultsMoreBtn() {
+/** Індикатор завантаження: смуга прогресу + «скелетний» рядок наприкінці таблиці. */
+function updateResultsLoadingUI() {
+  const wrap = document.getElementById("resultsProgress");
+  const fill = document.getElementById("resultsProgressFill");
+  const text = document.getElementById("resultsProgressText");
+  const loaded = allResults.length;
+  const pending = resultsLoadingMore || loaded < resultsTotal;
+  const active = pending && !resultsAutoStop;
+  if (wrap) {
+    wrap.classList.toggle("hidden", !active);
+    const pct = resultsTotal > 0 ? Math.min(100, Math.round((loaded / resultsTotal) * 100)) : 0;
+    if (fill) fill.style.width = pct + "%";
+    if (text) text.textContent = `Завантаження результатів: ${loaded} з ${resultsTotal}`;
+  }
+  // скелетний рядок
+  const old = document.getElementById("resultsSkeletonRow");
+  if (old) old.remove();
+  if (active && resultsBody) {
+    const tr = document.createElement("tr");
+    tr.id = "resultsSkeletonRow";
+    tr.className = "skeleton-row";
+    tr.innerHTML = `<td colspan="15"><div class="skeleton-line"></div></td>`;
+    resultsBody.appendChild(tr);
+  }
   const btn = document.getElementById("resultsMoreBtn");
-  if (!btn) return;
-  // кнопка потрібна, лише якщо є невантажені або ще не намальовані записи
-  const left = resultsTotal - resultsPaintedCount;
-  btn.classList.toggle("hidden", left <= 0);
-  btn.disabled = resultsLoadingMore;
-  btn.textContent = resultsLoadingMore ? "Завантаження..." : `Показати ще (${left})`;
+  if (btn) {
+    // кнопка потрібна лише якщо автозавантаження зупинилось через помилку
+    btn.classList.toggle("hidden", !(resultsAutoStop && loaded < resultsTotal));
+    btn.textContent = `Повторити завантаження (${resultsTotal - loaded})`;
+  }
 }
 
 /** hasMore від сервера — головний; total може бути приблизним (кеш лічильників / пошук). */
@@ -866,70 +892,70 @@ async function fetchResultsPage(skip, limit) {
   return data;
 }
 
-function paintResults() {
-  if (statusText) {
-    const base = resultsSearchQuery.trim() ? "Знайдено" : "Записів";
-    statusText.textContent =
-      allResults.length < resultsTotal
-        ? `${base}: ${resultsTotal}. Завантажено: ${allResults.length}…`
-        : `${base}: ${resultsTotal}`;
-  }
-  renderTable(allResults);
-  resultsPaintedCount = allResults.length;
-  resultsLastPaint = Date.now();
-  updateResultsMoreBtn();
+function updateResultsStatus() {
+  if (!statusText) return;
+  const base = resultsSearchQuery.trim() ? "Знайдено" : "Записів";
+  statusText.textContent = `${base}: ${resultsTotal}`;
 }
 
-/** Перші 10 результатів одразу; решта дотягується автоматично порціями по 50. */
+/** Повне перемальовування (старт, пошук, видалення). */
+function paintResults() {
+  updateResultsStatus();
+  renderTable(allResults);
+  updateResultsLoadingUI();
+}
+
+/** Перший результат одразу; далі автоматично по одному, рядки додаються наприкінці без перемальовування. */
 async function loadAdminResults() {
   const token = ++resultsLoadToken;
+  resultsLoadingMore = true;
   try {
     const data = await fetchResultsPage(0, RESULTS_PAGE);
     if (token !== resultsLoadToken) return;
     allResults = Array.isArray(data.results) ? data.results : [];
     resultsTotal = normalizeResultsTotal(data, allResults.length);
     resultsAutoStop = false;
+    resultsLoadingMore = false;
     paintResults();
-    setTimeout(maybeLoadMoreResults, 150);
+    setTimeout(maybeLoadMoreResults, 80);
   } catch (error) {
     if (token !== resultsLoadToken) return;
+    resultsLoadingMore = false;
     console.error("Помилка завантаження admin results:", error);
     statusText.textContent = "Помилка завантаження результатів.";
     resultsBody.innerHTML = "";
+    updateResultsLoadingUI();
   }
 }
 
 async function loadMoreResults() {
-  if (resultsLoadingMore) return;
-  // є завантажені, але не намальовані записи (розгорнуті деталі блокували перемальовування)
-  if (resultsPaintedCount < allResults.length) {
-    paintResults();
-    return;
-  }
-  if (allResults.length >= resultsTotal) return;
+  if (resultsLoadingMore || allResults.length >= resultsTotal) return;
   resultsLoadingMore = true;
-  updateResultsMoreBtn();
+  updateResultsLoadingUI();
   const token = resultsLoadToken;
   try {
     const data = await fetchResultsPage(allResults.length, RESULTS_BG_CHUNK);
     if (token !== resultsLoadToken) return;
     const rows = Array.isArray(data.results) ? data.results : [];
-    if (rows.length) allResults = allResults.concat(rows);
-    resultsTotal = normalizeResultsTotal(data, allResults.length);
-    const done = allResults.length >= resultsTotal;
-    // не збиваємо адміна, поки відкриті деталі; під час дотягування малюємо не частіше ніж раз на ~1 с
-    if (!expandedDetailsSessionIds.size && (done || Date.now() - resultsLastPaint > 1000)) {
-      paintResults();
-    } else if (statusText) {
-      statusText.textContent = `Записів: ${resultsTotal}. Завантажено: ${allResults.length}${done ? "" : "…"}`;
+    const offset = allResults.length;
+    if (rows.length) {
+      allResults = allResults.concat(rows);
+      const sk = document.getElementById("resultsSkeletonRow");
+      if (sk) sk.remove();
+      appendResultRows(rows, offset); // додаємо в кінець — відкриті деталі не зачіпаємо
+      renderResultsSummary(allResults);
     }
+    resultsTotal = normalizeResultsTotal(data, allResults.length);
+    updateResultsStatus();
   } catch (error) {
     console.error("Помилка підвантаження результатів:", error);
     resultsAutoStop = true;
   } finally {
-    resultsLoadingMore = false;
-    updateResultsMoreBtn();
-    setTimeout(maybeLoadMoreResults, 150);
+    if (token === resultsLoadToken) {
+      resultsLoadingMore = false;
+      updateResultsLoadingUI();
+      setTimeout(maybeLoadMoreResults, 80);
+    }
   }
 }
 
