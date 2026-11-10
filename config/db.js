@@ -13,11 +13,25 @@ async function connectDB() {
     throw new Error("MONGODB_URI is not configured. Add it to the deployment environment.");
   }
 
+  // Уже підключені (теплий інстанс serverless) — нічого не робимо
+  if (mongoose.connection.readyState === 1) return mongoose;
+
   try {
     console.log("[db] Connecting to MongoDB…");
-    await mongoose.connect(MONGODB_URI);
+    await mongoose.connect(MONGODB_URI, {
+      // Швидкий фейл замість 30 с очікування, коли кластер недоступний
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+      maxPoolSize: 10,
+      maxIdleTimeMS: 60000,
+    });
+    // Індекси у фоні, помилка не блокує старт
     const Session = require("../models/Session");
-    await Session.createIndexes();
+    const User = require("../models/User");
+    Promise.all([Session.createIndexes(), User.createIndexes()]).catch((e) =>
+      console.error("[db] createIndexes failed:", e.message || e)
+    );
     console.log("[db] MongoDB connected successfully.");
     return mongoose;
   } catch (err) {

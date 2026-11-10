@@ -100,11 +100,18 @@ async function getApp() {
   if (!appPromise) {
     appPromise = (async () => {
       await connectDB();
-      await seedUsersFromJson();
-      await seedSubjectsFromStructure();
       loadMergedQuestionBank();
+      // Сід даних — у фоні, щоб не затримувати перший запит після холодного старту
+      Promise.resolve()
+        .then(() => seedUsersFromJson())
+        .then(() => seedSubjectsFromStructure())
+        .catch((e) => console.error("[seed] failed:", e.message || e));
       return createApp();
     })();
+    // Якщо підключення не вдалось — не кешуємо помилку, наступний запит спробує знову
+    appPromise.catch(() => {
+      appPromise = null;
+    });
   }
   return appPromise;
 }
