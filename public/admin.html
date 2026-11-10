@@ -2203,6 +2203,87 @@
       .avatar.xl { width: 52px; height: 52px; font-size: 1.1rem; }
       .stu-card-value { font-size: 1.6rem; }
     }
+
+    /* ===== Попап ученика: отступы между блоками ===== */
+    .student-dialog .stu-body { gap: 0; padding: 24px 26px 22px; }
+    .stu-section { display: flex; flex-direction: column; gap: 16px; padding-bottom: 22px; margin-bottom: 22px; border-bottom: 1px solid var(--border); }
+    .stu-section:last-of-type { border-bottom: none; }
+    #stuHeaderBox.stu-section { gap: 20px; }
+    .stu-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .stu-section-head .stu-h { font-size: 1.05rem; }
+    .stu-h { margin: 0; }
+    .subjects { margin-top: 2px; }
+    .stu-actions { padding-top: 0; border-top: none; gap: 10px; }
+    .stu-actions-gap { flex: 1; }
+
+    /* ===== Ответы: сводка, вкладки, сетка и таблица ===== */
+    .ans-summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .sum { padding: 5px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
+    .sum b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .sum-ok { color: var(--success); background: var(--success-soft); }
+    .sum-bad { color: var(--danger); background: var(--danger-soft); }
+    .sum-none { color: var(--text-muted); background: var(--surface-3); }
+    .ans-wrong { margin-left: auto; }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab {
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer;
+    }
+    .tab b { color: var(--text-muted); margin-left: 3px; }
+    .tab:hover { background: var(--surface-3); }
+    .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .tab.active b { color: rgba(255, 255, 255, 0.8); }
+
+    .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; }
+    .qcell {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      padding: 6px 9px; border-radius: 10px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.15s ease;
+    }
+    .qcell:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+    .qnum { font-weight: 800; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+    .qsym { font-weight: 900; font-size: 0.95rem; }
+    .qcell-ok { background: var(--success-soft); border-color: transparent; color: var(--success); }
+    .qcell-bad { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+    .qcell-none { background: var(--surface-3); border-color: transparent; color: var(--text-muted); }
+
+    .mark {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border-radius: 50%; font-size: 0.85rem; font-weight: 900; flex: none;
+    }
+    .mark-ok { color: #fff; background: var(--success); }
+    .mark-bad { color: #fff; background: var(--danger); }
+    .mark-none { color: var(--text-muted); background: var(--surface-3); }
+
+    .ans-table { max-height: 46vh; overflow: auto; }
+    .ans-table th { position: sticky; top: 0; z-index: 1; }
+    .ans-table td { vertical-align: middle; }
+    .qn-col { width: 54px; }
+    .mark-col { width: 44px; }
+    .ans-col { overflow-wrap: anywhere; max-width: 280px; }
+    .qnum-btn {
+      min-width: 38px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-strong);
+      background: var(--primary-soft); color: var(--primary); font: inherit; font-weight: 800; cursor: pointer;
+    }
+    .qnum-btn:hover { background: var(--primary); color: #fff; }
+
+    /* окно с информацией о вопросе */
+    dialog.question-dialog { width: min(640px, calc(100vw - 24px)); }
+    .qd-body { gap: 16px; }
+    .qd-block { display: flex; flex-direction: column; gap: 6px; }
+    .qd-label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .qd-text { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .qd-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .qd-ans { padding: 10px 14px; border-radius: 12px; font-weight: 700; overflow-wrap: anywhere; }
+    .qd-ans.ok { color: var(--success); background: var(--success-soft); }
+    .qd-ans.bad { color: var(--danger); background: var(--danger-soft); }
+    .qd-ans.none { color: var(--text-muted); background: var(--surface-3); }
+    table.pairs { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.pairs th, table.pairs td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .chip-bad { color: var(--danger); background: var(--danger-soft); }
+    .dialog-head h3 { display: flex; align-items: center; gap: 10px; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2722,6 +2803,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261001-popup"></script>
+  <script defer src="/admin.js?v=20261002-answers"></script>
 </body>
 </html>

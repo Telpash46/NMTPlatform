@@ -808,9 +808,9 @@ function appendResultRows(results, offset) {
 
 }
 
-const RESULTS_PAGE = 5;
-const RESULTS_BG_CHUNK_MAX = 50;
-let resultsChunk = 10; // розмір порції росте (10 → 20 → 40 → 50), щоб довантажувати швидше
+const RESULTS_PAGE = 2;
+const RESULTS_BG_CHUNK_MAX = 2;
+let resultsChunk = 2; // порція довантаження: по 2 записи
 let resultsTotal = 0;
 let resultsLoadingMore = false;
 let resultsAutoStop = false;
@@ -950,7 +950,7 @@ function paintResults() {
 /** Перший результат одразу; далі автоматично по одному, рядки додаються наприкінці без перемальовування. */
 async function loadAdminResults() {
   const token = ++resultsLoadToken;
-  resultsChunk = 10;
+  resultsChunk = 2;
   resultsLoadingMore = true;
   try {
     const data = await fetchResultsPage(0, RESULTS_PAGE);
@@ -1901,16 +1901,163 @@ function openStudentDialog(sessionId) {
   }
   studentDialogSid = sid;
   studentDialog.innerHTML = `
-    <div class="dialog-body">
-      <div id="stuHeaderBox">${renderStudentDialogHeader(report)}</div>
+    <div class="dialog-body stu-body">
+      <section id="stuHeaderBox" class="stu-section">${renderStudentDialogHeader(report)}</section>
+      <section class="stu-section">
+        <div class="stu-section-head">
+          <h4 class="stu-h">Відповіді учня</h4>
+          <button type="button" class="btn-admin secondary" data-act="manual">Ручна перевірка</button>
+        </div>
+        <div id="stuAnswers" class="stu-answers"><div class="hint">Завантаження відповідей...</div></div>
+        <div id="stuManual" class="stu-answers hidden"></div>
+      </section>
       <div class="stu-actions">
-        <button type="button" class="btn-admin secondary" data-act="answers">Відповіді та перевірка</button>
         <button type="button" class="move-btn" data-act="move">${ICON_MOVE}<span>Перенести</span></button>
         <button type="button" class="delete-btn" data-act="delete">${ICON_TRASH}<span>Видалити</span></button>
+        <span class="stu-actions-gap"></span>
+        <button type="button" class="btn-admin secondary" data-act="close">Закрити</button>
       </div>
-      <div id="stuAnswers" class="stu-answers hidden"></div>
     </div>`;
   if (!studentDialog.open) studentDialog.showModal();
+  loadPopupAnswers(sid);
+}
+
+/** Відповіді одразу при відкритті попапа. */
+async function loadPopupAnswers(sid, useCache) {
+  const box = document.getElementById("stuAnswers");
+  if (!box) return;
+  try {
+    const cached = useCache ? sessionDetailsCache.get(sid) : null;
+    const answers = Array.isArray(cached) && cached.length ? cached : await fetchSessionDetails(sid);
+    if (studentDialogSid !== sid) return; // попап вже закрили / відкрили іншого
+    popupAnswersState = { sid, answers, subject: "", onlyWrong: false };
+    renderPopupAnswers();
+  } catch (err) {
+    console.error(err);
+    box.innerHTML = `<div class="hint">Не вдалося завантажити відповіді.</div>`;
+  }
+}
+
+let popupAnswersState = { sid: "", answers: [], subject: "", onlyWrong: false };
+
+function answerMark(status) {
+  if (status === "правильно") return `<span class="mark mark-ok" title="Правильно">✓</span>`;
+  if (status === "неправильно") return `<span class="mark mark-bad" title="Неправильно">✕</span>`;
+  return `<span class="mark mark-none" title="Без відповіді">—</span>`;
+}
+
+function renderPopupAnswers() {
+  const box = document.getElementById("stuAnswers");
+  if (!box) return;
+  const { answers, subject, onlyWrong } = popupAnswersState;
+  if (!answers.length) {
+    box.innerHTML = `<div class="hint">Немає деталізації відповідей.</div>`;
+    return;
+  }
+  const ok = answers.filter((a) => a.status === "правильно").length;
+  const bad = answers.filter((a) => a.status === "неправильно").length;
+  const none = answers.length - ok - bad;
+  const subjects = [...new Set(answers.map((a) => String(a.subject || "—")))];
+  let list = answers;
+  if (subject) list = list.filter((a) => String(a.subject || "—") === subject);
+  if (onlyWrong) list = list.filter((a) => a.status !== "правильно");
+
+  const tabs = [`<button type="button" class="tab ${subject ? "" : "active"}" data-subj="">Усі <b>${answers.length}</b></button>`]
+    .concat(
+      subjects.map((s) => {
+        const n = answers.filter((a) => String(a.subject || "—") === s).length;
+        return `<button type="button" class="tab ${subject === s ? "active" : ""}" data-subj="${escapeCell(s)}">${escapeCell(s)} <b>${n}</b></button>`;
+      })
+    )
+    .join("");
+
+  // сітка «номер → позначка»: швидкий огляд усіх питань
+  const grid = list
+    .map((a) => {
+      const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
+      const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
+      return `<button type="button" class="qcell qcell-${st}" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(String(a.subject || ""))}">
+        <span class="qnum">${escapeCell(String(a.questionNumber ?? "?"))}</span><span class="qsym">${sym}</span></button>`;
+    })
+    .join("");
+
+  const rows = list
+    .map(
+      (a) => `<tr>
+        <td class="qn-col"><button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
+          String(a.questionNumber ?? "?")
+        )}</button></td>
+        <td class="mark-col">${answerMark(a.status)}</td>
+        <td>${escapeCell(String(a.subject || "—"))}</td>
+        <td class="ans-col">${escapeCell(String(a.userAnswer ?? "—"))}</td>
+        <td class="ans-col">${escapeCell(String(a.correctAnswer ?? "—"))}</td>
+      </tr>`
+    )
+    .join("");
+
+  box.innerHTML = `
+    <div class="ans-summary">
+      <span class="sum sum-ok">✓ Правильно <b>${ok}</b></span>
+      <span class="sum sum-bad">✕ Неправильно <b>${bad}</b></span>
+      <span class="sum sum-none">— Без відповіді <b>${none}</b></span>
+      <label class="dialog-check ans-wrong"><input type="checkbox" id="ansOnlyWrong" ${onlyWrong ? "checked" : ""} /> лише помилки</label>
+    </div>
+    <div class="tabs">${tabs}</div>
+    <div class="qgrid">${grid || '<div class="hint">Немає питань за фільтром.</div>'}</div>
+    <div class="table-scroll ans-table">
+      <table>
+        <thead><tr><th>№</th><th></th><th>Предмет</th><th>Відповідь учня</th><th>Правильна відповідь</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// --- Інформація про питання (клік на номер) ---
+let questionDialog = null;
+function openQuestionDialog(qid) {
+  const a = popupAnswersState.answers.find((x) => String(x.questionId) === String(qid));
+  if (!a) return;
+  if (!questionDialog) {
+    questionDialog = document.createElement("dialog");
+    questionDialog.className = "admin-dialog question-dialog";
+    document.body.appendChild(questionDialog);
+    questionDialog.addEventListener("click", (e) => {
+      if (e.target.closest("[data-act='qclose']") || e.target === questionDialog) questionDialog.close();
+    });
+  }
+  const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
+  const pairs = Array.isArray(a.matchPairs) && a.matchPairs.length
+    ? `<table class="pairs"><thead><tr><th>Пункт</th><th>Відповідь учня</th><th>Правильно</th><th></th></tr></thead><tbody>${a.matchPairs
+        .map(
+          (p) =>
+            `<tr><td>${escapeCell(p.key)}</td><td>${escapeCell(String(p.userValue ?? "—"))}</td><td>${escapeCell(
+              String(p.correctValue ?? "—")
+            )}</td><td>${p.correct ? '<span class="mark mark-ok">✓</span>' : '<span class="mark mark-bad">✕</span>'}</td></tr>`
+        )
+        .join("")}</tbody></table>`
+    : "";
+  questionDialog.innerHTML = `
+    <div class="dialog-body qd-body">
+      <div class="dialog-head">
+        <h3>Питання № ${escapeCell(String(a.questionNumber ?? "?"))} ${answerMark(a.status)}</h3>
+        <button type="button" class="icon-btn" data-act="qclose" aria-label="Закрити">✕</button>
+      </div>
+      <div class="stu-chips">
+        <span class="chip">${escapeCell(String(a.subject || "—"))}</span>
+        ${a.type ? `<span class="chip chip-soft">Тип: ${escapeCell(a.type)}</span>` : ""}
+        <span class="chip ${st === "ok" ? "chip-ok" : st === "bad" ? "chip-bad" : "chip-soft"}">${escapeCell(a.status || "—")}</span>
+        ${a.reviewed ? '<span class="chip chip-soft">перевірено вручну</span>' : ""}
+        <span class="chip chip-soft">ID: ${escapeCell(String(a.questionId))}</span>
+      </div>
+      <div class="qd-block"><div class="qd-label">Текст питання</div><div class="qd-text">${escapeCell(String(a.question || "—"))}</div></div>
+      <div class="qd-answers">
+        <div class="qd-block"><div class="qd-label">Відповідь учня</div><div class="qd-ans ${st}">${escapeCell(String(a.userAnswer ?? "—"))}</div></div>
+        <div class="qd-block"><div class="qd-label">Правильна відповідь</div><div class="qd-ans ok">${escapeCell(String(a.correctAnswer ?? "—"))}</div></div>
+      </div>
+      ${pairs}
+      <div class="dialog-actions"><button type="button" class="btn-admin secondary" data-act="qclose">Закрити</button></div>
+    </div>`;
+  questionDialog.showModal();
 }
 
 /** Після перезавантаження списку (наприклад, після ручної оцінки) оновлюємо шапку попапа. */
@@ -1922,6 +2069,13 @@ function refreshStudentDialogHeader() {
 }
 
 async function onStudentDialogClick(e) {
+  const qbtn = e.target.closest("[data-qid]");
+  if (qbtn) return openQuestionDialog(qbtn.dataset.qid);
+  const tab = e.target.closest(".tab");
+  if (tab) {
+    popupAnswersState.subject = tab.dataset.subj || "";
+    return renderPopupAnswers();
+  }
   const btn = e.target.closest("[data-act]");
   if (!btn) return;
   const act = btn.dataset.act;
@@ -1942,25 +2096,33 @@ async function onStudentDialogClick(e) {
     }
     return;
   }
-  if (act === "answers") {
-    const box = document.getElementById("stuAnswers");
+  if (act === "manual") {
+    const box = document.getElementById("stuManual");
     if (!box) return;
     if (!box.classList.contains("hidden")) {
       box.classList.add("hidden");
-      btn.textContent = "Відповіді та перевірка";
+      btn.textContent = "Ручна перевірка";
+      loadPopupAnswers(sid); // оновлюємо огляд після можливих змін оцінок
       return;
     }
     box.classList.remove("hidden");
-    btn.textContent = "Сховати відповіді";
-    box.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
+    btn.textContent = "Сховати ручну перевірку";
+    box.innerHTML = `<div class="hint">Завантаження...</div>`;
     try {
       renderDetailsContent(box, sid, await fetchSessionDetails(sid));
     } catch (err) {
       console.error(err);
-      box.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
+      box.innerHTML = `<div class="hint">Не вдалося завантажити.</div>`;
     }
   }
 }
+
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "ansOnlyWrong") {
+    popupAnswersState.onlyWrong = e.target.checked;
+    renderPopupAnswers();
+  }
+});
 
 // ===== Навчальні роки / сесії =====
 const PERIOD_STORAGE_KEY = "nmt-admin-period";

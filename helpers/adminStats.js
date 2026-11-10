@@ -147,7 +147,7 @@ async function serveCachedInner(req, res, handler, prefix) {
   const fresh = String((req.query && req.query.fresh) || "") === "1"; // ручне оновлення: кеш пропускаємо
   const q = { ...(req.query || {}) };
   delete q.fresh;
-  const keyHash = crypto.createHash("sha1").update(JSON.stringify(q)).digest("hex").slice(0, 24);
+  const keyHash = crypto.createHash("sha1").update(JSON.stringify([q, req.params || {}])).digest("hex").slice(0, 24);
   const id = `${prefix}:${keyHash}`;
   const inm = req.headers["if-none-match"];
   res.set("Cache-Control", "private, no-cache"); // браузер завжди питає сервер, але отримує 304 без тіла

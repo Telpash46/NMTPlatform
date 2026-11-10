@@ -300,6 +300,7 @@ function buildDetailedAnswersFromSession(session) {
         questionId: String(q.id),
         questionNumber: Number(q.questionNumber) || null,
         subject: subjectSlugToDisplay(String(q.subject || "")) || String(q.subject || "—"),
+        type: String(q.type || ""),
         question: String(q.questionText || q.question || "").trim() || "—",
         userAnswer: formatAnswerForAdmin(userRaw),
         correctAnswer: formatAnswerForAdmin(

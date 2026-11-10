@@ -67,7 +67,7 @@ router.post("/admin/move", moveRecordsToPeriod);
 router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
-router.get("/admin/results/:sessionId/details", getAdminResultDetails);
+router.get("/admin/results/:sessionId/details", (req, res) => serveCached(req, res, getAdminResultDetails, "details"));
 router.post("/admin/results/:sessionId/grade-question", postGradeQuestionForSession);
 router.post("/admin/results/:sessionId/grade-question-pair", postGradeQuestionPairForSession);
 router.post("/admin/results/:sessionId/review-question", postSetQuestionReviewForSession);
