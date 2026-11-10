@@ -1427,11 +1427,50 @@ async function loadExamGate() {
     });
     if (examOpenBtn) examOpenBtn.disabled = !!open;
     if (examCloseBtn) examCloseBtn.disabled = !open;
+    if (data.success) renderStudentVariant(data.studentVariant);
   } catch (e) {
     console.error(e);
     examGateStatus.textContent = "Не вдалося отримати статус.";
   }
 }
+
+/* --- Варіант, у який входять учні (обирає лише адміністратор) --- */
+const studentVariantBtns = Array.from(document.querySelectorAll("[data-student-variant]"));
+const studentVariantStatus = document.getElementById("studentVariantStatus");
+
+function renderStudentVariant(variant) {
+  const v = Number(variant) === 2 ? 2 : 1;
+  studentVariantBtns.forEach((btn) => {
+    const on = Number(btn.dataset.studentVariant) === v;
+    btn.classList.toggle("active", on);
+    btn.classList.toggle("secondary", !on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.disabled = false;
+  });
+  if (studentVariantStatus) studentVariantStatus.textContent = `Зараз учні входять у варіант ${v}.`;
+}
+
+studentVariantBtns.forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    if (btn.classList.contains("active")) return;
+    const variant = Number(btn.dataset.studentVariant) === 2 ? 2 : 1;
+    studentVariantBtns.forEach((b) => (b.disabled = true));
+    try {
+      const res = await fetch("/admin/exam-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ variant }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+      renderStudentVariant(data.studentVariant);
+    } catch (e) {
+      console.error(e);
+      alert(e.message || "Не вдалося змінити варіант");
+      await loadExamGate();
+    }
+  });
+});
 
 examOpenBtn?.addEventListener("click", async () => {
   examOpenBtn.disabled = true;

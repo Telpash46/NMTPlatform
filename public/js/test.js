@@ -372,6 +372,18 @@ var studentId;
 
   /* ---------- session start: Вікно 2 → POST /start-session ---------- */
 
+  /** Варіант учня задає адміністратор: беремо його з сесії, а не з того, що збереглося в браузері при вході. */
+  function syncUserVariantFromSession(session) {
+    if (isServiceTestAccount() || !session) return;
+    const v = Number(session.variant);
+    if (v !== 1 && v !== 2) return;
+    const u = safeJsonParse(localStorage.getItem("user"));
+    if (u && Number(u.variant) !== v) {
+      u.variant = v;
+      localStorage.setItem("user", JSON.stringify(u));
+    }
+  }
+
   async function onConfirmElectiveAndStartSession() {
     const slug = getSelectedElectiveSlug();
     const display = electiveDisplayFromSlug(slug);
@@ -437,6 +449,7 @@ var studentId;
         throw new Error(data.message || "Не вдалося створити сесію");
       }
       sessionId = data.session.id;
+      syncUserVariantFromSession(data.session);
       localStorage.setItem("currentSessionId", sessionId);
       localStorage.setItem("currentBlock", "1");
       const next = new URL(window.location.href);
@@ -502,11 +515,11 @@ var studentId;
 
     try {
       const fetchOpts = { cache: "no-store" };
-      const uV = safeJsonParse(localStorage.getItem("user")) || {};
-      const clientVariant = Number(uV.variant) === 2 ? 2 : 1;
-
       const sessionRes = await fetch(`/session/${sessionId}`, fetchOpts);
       const sessionPayload = await sessionRes.json();
+      if (sessionRes.ok && sessionPayload.success) syncUserVariantFromSession(sessionPayload.session);
+      const uV = safeJsonParse(localStorage.getItem("user")) || {};
+      const clientVariant = Number(uV.variant) === 2 ? 2 : 1;
 
       if (!sessionRes.ok || !sessionPayload.success) {
         throw new Error("Сесію не знайдено");

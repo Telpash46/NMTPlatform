@@ -253,18 +253,111 @@ button:active {
 }
 
 /* ===== Окремий вхід для адміністраторів ===== */
-.admin-view-title {
+.admin-card {
+  border-radius: 16px;
+  border: 1px solid #dfe6f6;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 10px 26px rgba(31, 60, 136, 0.13);
+  animation: exam-closed-in 0.3s ease-out;
+}
+
+.admin-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  color: #fff;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.2) 0, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, #172f6e 0%, #2e57b5 100%);
+}
+
+.admin-card-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.admin-card-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.admin-card-sub {
+  margin: 3px 0 0;
+  font-size: 0.83rem;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.admin-card-body {
+  padding: 18px 20px 20px;
+  background: linear-gradient(180deg, #f7f9ff 0%, #fff 60%);
+}
+
+.admin-field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.admin-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5a6b8f;
+}
+
+.admin-field-box {
+  position: relative;
+  display: block;
+}
+
+.admin-field-box svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #8a99bb;
+  pointer-events: none;
+  transition: color 0.2s ease;
+}
+
+.admin-field-box:focus-within svg { color: #2e57b5; }
+
+.admin-field-box input {
+  margin: 0;
+  padding-left: 42px;
+  background: #fff;
+}
+
+.admin-submit {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 0 0 16px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: #eef2fb;
-  color: #1f3c88;
-  font-size: 0.98rem;
-  font-weight: 700;
+  margin-top: 18px;
+  padding: 13px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #172f6e 0%, #2e57b5 100%);
+  box-shadow: 0 6px 16px rgba(31, 60, 136, 0.25);
+}
+
+.admin-submit svg { transition: transform 0.2s ease; }
+.admin-submit:hover svg { transform: translateX(3px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-card { animation: none; }
 }
 
 .link-btn {

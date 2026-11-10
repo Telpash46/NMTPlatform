@@ -56,7 +56,7 @@ adminLoginForm?.addEventListener("submit", async (e) => {
     const response = await fetch("/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, variant: 1 }),
+      body: JSON.stringify({ username, password }),
     });
     const data = await response.json();
     const role = String(data.user?.role || "student").trim().toLowerCase();
@@ -107,7 +107,6 @@ loginForm.addEventListener("submit", async (e) => {
 
   const username = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value;
-  const variant = document.getElementById("testVariant").value;
 
   const computerNumber = getComputerNumber();
   if (!computerNumber && username.toLowerCase() !== "admin") {
@@ -124,7 +123,6 @@ loginForm.addEventListener("submit", async (e) => {
       body: JSON.stringify({
         username,
         password,
-        variant: variant === "2" ? 2 : 1,
         computerNumber,
         deviceId: getDeviceId()
       })

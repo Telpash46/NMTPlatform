@@ -1,6 +1,7 @@
 /** Авторизація через колекцію User у MongoDB (не users.json). */
 const User = require("../models/User");
-const { getTestingOpen } = require("../helpers/examAccess");
+const { getTestingOpen, getStudentVariant } = require("../helpers/examAccess");
+const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 
 const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
@@ -8,10 +9,12 @@ const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
 exports.login = async (req, res) => {
   try {
     const { username, password, variant: variantBody } = req.body;
-    const requestedVariant = Number(variantBody) === 2 ? 2 : 1;
-
     const login = String(username || "").trim().toLowerCase();
-    const variant = FORCE_VARIANT_2_LOGINS.has(login) ? 2 : requestedVariant;
+    // Варіант для учнів задає адміністратор («Доступ учнів»); те, що надіслав браузер учня, ігнорується.
+    const adminVariant = await getStudentVariant();
+    const hasRequestedVariant = variantBody !== undefined && variantBody !== null && String(variantBody).trim() !== "";
+    const requestedVariant = hasRequestedVariant ? (Number(variantBody) === 2 ? 2 : 1) : adminVariant;
+    let variant = FORCE_VARIANT_2_LOGINS.has(login) ? 2 : requestedVariant;
     const passwordText = String(password ?? "");
     if (!login) {
       return res.status(400).json({
@@ -47,6 +50,9 @@ exports.login = async (req, res) => {
     if (user) {
       const roleRaw = user.role && String(user.role).trim() !== "" ? user.role : "student";
       const roleNorm = String(roleRaw).trim().toLowerCase();
+      if (!FORCE_VARIANT_2_LOGINS.has(login) && !isServiceAccountUser({ login, role: roleRaw })) {
+        variant = adminVariant;
+      }
       const computerNumber = normalizeComputerNumber(req.body.computerNumber);
       if (roleNorm === "student" && computerNumber) {
         if (await isComputerBlocked(computerNumber)) {

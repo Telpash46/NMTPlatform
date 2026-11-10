@@ -13,7 +13,7 @@ const {
 } = require("../helpers/subjectSlugs");
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
 const ExamSettings = require("../models/ExamSettings");
-const { getTestingOpen, setTestingOpen } = require("../helpers/examAccess");
+const { getTestingOpen, setTestingOpen, getStudentVariant, setStudentVariant } = require("../helpers/examAccess");
 const { periodFromReq, getCurrentPeriodId, ensureDefaultPeriod } = require("../helpers/periods");
 const Period = require("../models/Period");
 const { scoreWholeTest } = require("../services/scoringService");
@@ -1484,21 +1484,38 @@ exports.getExamSettings = async (_req, res) => {
       await ExamSettings.create({ _id: "singleton", testingOpen: false });
       doc = { testingOpen: false };
     }
-    res.json({ success: true, testingOpen: !!doc.testingOpen });
+    res.json({
+      success: true,
+      testingOpen: !!doc.testingOpen,
+      studentVariant: Number(doc.studentVariant) === 2 ? 2 : 1,
+    });
   } catch (err) {
     console.error("[getExamSettings]", err);
     res.status(500).json({ success: false, testingOpen: false });
   }
 };
 
-/** POST /admin/exam-settings — body: { open: boolean } */
+/** POST /admin/exam-settings — body: { open?: boolean, variant?: 1 | 2 } (змінюється лише передане) */
 exports.postExamSettings = async (req, res) => {
   try {
-    const open = !!(req.body && req.body.open);
-    await setTestingOpen(open);
-    // сторінка входу миттєво показує/ховає банер «Тестування закрито»
-    require("../helpers/realtime").emitToStudents("exam-gate", { testingOpen: open });
-    res.json({ success: true, testingOpen: open });
+    const body = req.body || {};
+    const hasVariant = body.variant !== undefined && body.variant !== null;
+    if (hasVariant && ![1, 2].includes(Number(body.variant))) {
+      return res.status(400).json({ success: false, message: "Варіант має бути 1 або 2" });
+    }
+    // запит лише з варіантом не повинен закривати тестування
+    if (typeof body.open === "boolean" || !hasVariant) {
+      const open = !!body.open;
+      await setTestingOpen(open);
+      // сторінка входу миттєво показує/ховає банер «Тестування закрито»
+      require("../helpers/realtime").emitToStudents("exam-gate", { testingOpen: open });
+    }
+    if (hasVariant) await setStudentVariant(body.variant);
+    res.json({
+      success: true,
+      testingOpen: await getTestingOpen(),
+      studentVariant: await getStudentVariant(),
+    });
   } catch (err) {
     console.error("[postExamSettings]", err);
     res.status(500).json({ success: false });

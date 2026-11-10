@@ -2757,6 +2757,19 @@
             <button type="button" id="examOpenBtn" class="btn-admin success">Відкрити тестування</button>
             <button type="button" id="examCloseBtn" class="btn-admin danger">Закрити тестування</button>
           </div>
+
+          <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-strong);">
+            <h3 class="card-title" style="font-size: 1rem;">Варіант для учнів</h3>
+            <p class="card-desc">
+              Усі учні входять і починають тест саме в цьому варіанті — на сторінці входу вони його не обирають.
+              Зміна діє на нові сесії; уже розпочаті лишаються у своєму варіанті.
+            </p>
+            <div class="btn-row" role="group" aria-label="Варіант для учнів">
+              <button type="button" class="btn-admin secondary" data-student-variant="1" aria-pressed="false">Варіант 1</button>
+              <button type="button" class="btn-admin secondary" data-student-variant="2" aria-pressed="false">Варіант 2</button>
+            </div>
+            <p id="studentVariantStatus" class="card-desc" role="status"></p>
+          </div>
         </div>
       </section>
 
@@ -3118,6 +3131,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261110-groups"></script>
+  <script defer src="/admin.js?v=20261110-variant"></script>
 </body>
 </html>

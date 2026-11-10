@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Вхід | НМТ</title>
-  <link rel="stylesheet" href="/style.css?v=20261110-admin" />
+  <link rel="stylesheet" href="/style.css?v=20261110-variant" />
 </head>
 <body>
   <div class="container">
@@ -34,29 +34,56 @@
       <form id="loginForm">
         <input type="text" id="username" placeholder="Логін" required autocomplete="username" />
         <input type="password" id="password" placeholder="Пароль" required autocomplete="current-password" />
-        <label for="testVariant" class="form-label">Варіант</label>
-        <select id="testVariant" name="variant" required>
-          <option value="1">Варіант 1</option>
-          <option value="2">Варіант 2</option>
-        </select>
         <button type="submit">Увійти</button>
       </form>
     </div>
 
     <!-- Окремий вхід для адміністраторів -->
     <div id="adminView" class="hidden">
-      <p class="admin-view-title">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.800-7-5.500-7-10V6l7-3z" />
-          <path d="M9.500 12l1.800 1.800 3.400-3.600" />
-        </svg>
-        Вхід для адміністратора
-      </p>
-      <form id="adminLoginForm">
-        <input type="text" id="adminUsername" placeholder="Логін адміністратора" required autocomplete="username" />
-        <input type="password" id="adminPassword" placeholder="Пароль" required autocomplete="current-password" />
-        <button type="submit">Увійти до адмін-панелі</button>
-      </form>
+      <div class="admin-card">
+        <div class="admin-card-head">
+          <div class="admin-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.800-7-5.500-7-10V6l7-3z" />
+              <path d="M9.500 12l1.800 1.800 3.400-3.600" />
+            </svg>
+          </div>
+          <div>
+            <p class="admin-card-title">Панель адміністратора</p>
+            <p class="admin-card-sub">Вхід лише для організаторів тестування</p>
+          </div>
+        </div>
+
+        <form id="adminLoginForm" class="admin-card-body">
+          <label class="admin-field">
+            <span class="admin-field-label">Логін</span>
+            <span class="admin-field-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4.500 20c1.200-3.600 4-5.500 7.500-5.500s6.300 1.900 7.500 5.500" />
+              </svg>
+              <input type="text" id="adminUsername" placeholder="Логін адміністратора" required autocomplete="username" />
+            </span>
+          </label>
+          <label class="admin-field">
+            <span class="admin-field-label">Пароль</span>
+            <span class="admin-field-box">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4.500" y="10.500" width="15" height="10" rx="2.500" />
+                <path d="M8 10.500V7.500a4 4 0 0 1 8 0v3" />
+              </svg>
+              <input type="password" id="adminPassword" placeholder="Пароль" required autocomplete="current-password" />
+            </span>
+          </label>
+          <button type="submit" class="admin-submit">
+            Увійти до адмін-панелі
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="M13 6l6 6-6 6" />
+            </svg>
+          </button>
+        </form>
+      </div>
     </div>
 
     <p id="message"></p>
@@ -90,6 +117,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261110-admin"></script>
+  <script src="/login.js?v=20261110-variant"></script>
 </body>
 </html>

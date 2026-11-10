@@ -16,9 +16,25 @@ async function setTestingOpen(open) {
   );
 }
 
+/** Варіант (1 або 2), у який входять учні — задає адміністратор. */
+async function getStudentVariant() {
+  const doc = await ExamSettings.findById("singleton").lean();
+  return doc && Number(doc.studentVariant) === 2 ? 2 : 1;
+}
+
+async function setStudentVariant(variant) {
+  await ExamSettings.findOneAndUpdate(
+    { _id: "singleton" },
+    { $set: { studentVariant: Number(variant) === 2 ? 2 : 1 } },
+    { upsert: true, setDefaultsOnInsert: true }
+  );
+}
+
 module.exports = {
   getTestingOpen,
   setTestingOpen,
+  getStudentVariant,
+  setStudentVariant,
   STAGE1_ACCESS_CODE,
   STAGE2_ACCESS_CODE,
 };

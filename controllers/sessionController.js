@@ -10,6 +10,7 @@ const Subject = require("../models/Subject");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const {
   getTestingOpen,
+  getStudentVariant,
   STAGE1_ACCESS_CODE,
   STAGE2_ACCESS_CODE,
 } = require("../helpers/examAccess");
@@ -650,7 +651,7 @@ async function persistAnnulledSessionDoc(session) {
 exports.startSession = async (req, res) => {
   try {
     const { userId, electiveSubject, variant: variantBody, accessCode: accessCodeBody } = req.body;
-    const testVariant = normalizeTestVariant(variantBody);
+    let testVariant = normalizeTestVariant(variantBody);
     const accessCode = String(accessCodeBody ?? "").trim();
     const compHelpers = require("../helpers/computers");
     const startComputerNumber = compHelpers.normalizeComputerNumber(req.body.computerNumber);
@@ -674,6 +675,11 @@ exports.startSession = async (req, res) => {
         success: false,
         message: "Користувача не знайдено",
       });
+    }
+
+    // Учні не обирають варіант: його задає адміністратор у «Доступ учнів». Службові акаунти — як передали.
+    if (!isServiceAccountUser(user)) {
+      testVariant = await getStudentVariant();
     }
 
     const rawElective = electiveSubject || getUserElectiveSubject(user);
