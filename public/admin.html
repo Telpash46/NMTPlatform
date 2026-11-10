@@ -2161,6 +2161,48 @@
       #resultsTable .row-actions .move-btn,
       #resultsTable .row-actions .delete-btn { padding: 0 7px; }
     }
+
+    /* ===== Попап з інформацією про учня ===== */
+    dialog.student-dialog { width: min(980px, calc(100vw - 24px)); }
+    .student-dialog .dialog-body { gap: 18px; max-height: calc(100vh - 40px); overflow-y: auto; }
+    .stu-head { display: flex; align-items: center; gap: 16px; }
+    .avatar.xl { width: 64px; height: 64px; font-size: 1.35rem; }
+    .stu-title { flex: 1; min-width: 0; }
+    .stu-title h3 { font-size: 1.35rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .stu-sub { color: var(--text-muted); font-size: 0.92rem; margin: 4px 0 8px; }
+    .stu-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip-soft { color: var(--text-muted); background: var(--surface-3); }
+    .stu-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .stu-card {
+      padding: 16px 18px; border-radius: 16px; border: 1px solid var(--border);
+      background: linear-gradient(180deg, var(--surface-2), var(--surface));
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .stu-card.is-annulled { border-color: var(--danger); background: var(--danger-soft); }
+    .stu-card-label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .stu-card-value { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .stu-card-value small { font-size: 1rem; font-weight: 700; color: var(--text-muted); }
+    .stu-card-value.sm { font-size: 1.35rem; }
+    .stu-card-note { font-size: 0.8rem; color: var(--text-muted); }
+    .stu-h { margin: 0; font-size: 0.95rem; }
+    .subjects { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 18px; }
+    .subj-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; font-size: 0.9rem; margin-bottom: 6px; }
+    .bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+    .bar.big { height: 10px; margin-top: 2px; }
+    .bar > span { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
+    .bar-good { background: var(--success); }
+    .bar-mid { background: var(--warning); }
+    .bar-low { background: var(--danger); }
+    .stu-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; border-top: 1px solid var(--border); }
+    .stu-actions .move-btn, .stu-actions .delete-btn { height: 38px; padding: 0 14px; font-size: 0.86rem; }
+    .stu-actions .move-btn span, .stu-actions .delete-btn span { display: inline !important; }
+    .stu-answers { border: 1px solid var(--border); border-radius: 14px; padding: 12px; overflow-x: auto; background: var(--surface); }
+    .stu-answers.hidden { display: none; }
+    @media (max-width: 560px) {
+      .stu-head { align-items: flex-start; flex-wrap: wrap; }
+      .avatar.xl { width: 52px; height: 52px; font-size: 1.1rem; }
+      .stu-card-value { font-size: 1.6rem; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2680,6 +2722,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260930-fit"></script>
+  <script defer src="/admin.js?v=20261001-popup"></script>
 </body>
 </html>

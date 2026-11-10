@@ -944,6 +944,7 @@ function paintResults() {
   updateResultsStatus();
   renderTable(allResults);
   updateResultsLoadingUI();
+  if (typeof refreshStudentDialogHeader === "function") refreshStudentDialogHeader();
 }
 
 /** Перший результат одразу; далі автоматично по одному, рядки додаються наприкінці без перемальовування. */
@@ -987,6 +988,7 @@ async function loadMoreResults() {
       if (sk) sk.remove();
       appendResultRows(rows, offset); // додаємо в кінець — відкриті деталі не зачіпаємо
       renderResultsSummary(allResults);
+      if (typeof refreshStudentDialogHeader === "function") refreshStudentDialogHeader();
     }
     resultsTotal = normalizeResultsTotal(data, allResults.length);
     updateResultsStatus();
@@ -1589,24 +1591,7 @@ function refreshBulkBar() {
 resultsBody?.addEventListener("click", async (e) => {
   const detailsBtn = e.target.closest(".details-btn");
   if (detailsBtn) {
-    const details = document.getElementById(`details-${detailsBtn.dataset.index}`);
-    if (!details) return;
-    const isHidden = details.style.display === "none";
-    details.style.display = isHidden ? "table-row" : "none";
-    detailsBtn.textContent = isHidden ? "Сховати" : "Деталі";
-    const sid = String(detailsBtn.dataset.sessionId || "").trim();
-    if (isHidden) expandedDetailsSessionIds.add(sid);
-    else expandedDetailsSessionIds.delete(sid);
-    if (!isHidden) return;
-    const td = details.querySelector("td");
-    if (!td) return;
-    try {
-      td.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
-      renderDetailsContent(td, sid, await fetchSessionDetails(sid));
-    } catch (err) {
-      console.error(err);
-      td.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
-    }
+    openStudentDialog(detailsBtn.dataset.sessionId);
     return;
   }
   const delBtn = e.target.closest(".delete-btn");
@@ -1800,6 +1785,182 @@ document.getElementById("refreshDataBtn")?.addEventListener("click", async () =>
   await loadPeriods();
   reloadForPeriod();
 });
+
+// ===== Попап «Деталі» з інформацією про учня =====
+let studentDialog = null;
+let studentDialogSid = "";
+
+function normalizeReportForPopup(report) {
+  const ua = safeScore(report.subjectResults, "Українська мова");
+  const math = safeScore(report.subjectResults, "Математика");
+  const hist = safeScore(report.subjectResults, "Історія України");
+  const optLegacy = scoreForOptionalSubject(report.subjectResults);
+  const num = (v, fb) => (v != null ? Number(v) || 0 : fb);
+  const ukr = num(report.ukrScore, ua);
+  const mth = num(report.mathScore, math);
+  const his = num(report.historyScore, hist);
+  const ele = num(report.electiveScore, optLegacy);
+  return {
+    fullName: report.fullName || `${report.surname || ""} ${report.name || ""}`.trim() || "—",
+    subjects: [
+      { name: "Українська мова", score: ukr, max: num(report.ukrMaxScore, 0) },
+      { name: "Математика", score: mth, max: num(report.mathMaxScore, 0) },
+      { name: "Історія України", score: his, max: num(report.historyMaxScore, 0) },
+      { name: report.electiveSubject && report.electiveSubject !== "—" ? report.electiveSubject : "Предмет за вибором", score: ele, max: num(report.electiveMaxScore, 0) },
+    ],
+    total: report.totalScore != null ? Number(report.totalScore) || 0 : ukr + mth + his + ele,
+    totalMax: num(report.totalMaxScore, 0),
+    variant: report.variant != null ? Number(report.variant) || 1 : 1,
+    reviewed: Number(report.manualReviewedCount || 0),
+    reviewTotal: Number(report.manualReviewTotal || 0),
+  };
+}
+
+function durationText(startIso, endIso) {
+  const a = new Date(startIso).getTime();
+  const b = new Date(endIso).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return "—";
+  const mins = Math.round((b - a) / 60000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h ? `${h} год ${m} хв` : `${m} хв`;
+}
+
+function barTier(ratio) {
+  return ratio >= 0.75 ? "good" : ratio >= 0.5 ? "mid" : "low";
+}
+
+function renderStudentDialogHeader(report) {
+  const d = normalizeReportForPopup(report);
+  const annulled = isAnnulledStatus(report.status);
+  const pct = d.totalMax > 0 ? Math.round((d.total / d.totalMax) * 100) : 0;
+  const revPct = d.reviewTotal > 0 ? Math.round((d.reviewed / d.reviewTotal) * 100) : 0;
+  const period = periodById(report.periodId);
+  const subjectsHtml = d.subjects
+    .map((s) => {
+      const r = s.max > 0 ? s.score / s.max : 0;
+      return `<div class="subj">
+        <div class="subj-top"><span>${escapeCell(s.name)}</span>${scorePill(s.score, s.max)}</div>
+        <div class="bar"><span class="bar-${barTier(r)}" style="width:${Math.round(r * 100)}%"></span></div>
+      </div>`;
+    })
+    .join("");
+  return `
+    <div class="stu-head">
+      <span class="avatar xl" style="--h:${avatarHue(d.fullName)}">${escapeCell(initials(d.fullName))}</span>
+      <div class="stu-title">
+        <h3>${escapeCell(d.fullName)}</h3>
+        <div class="stu-sub">${escapeCell(report.className || "—")} клас · <code class="pw">${escapeCell(report.login || "—")}</code></div>
+        <div class="stu-chips">
+          ${sessionStatusBadge(report.status || "—")}
+          <span class="chip">Варіант ${d.variant}</span>
+          ${report.electiveSubject && report.electiveSubject !== "—" ? `<span class="chip">${escapeCell(report.electiveSubject)}</span>` : ""}
+          ${period ? `<span class="chip chip-soft">${escapeCell(period.year)} · ${escapeCell(period.name)}</span>` : ""}
+        </div>
+      </div>
+      <button type="button" class="icon-btn" data-act="close" aria-label="Закрити">✕</button>
+    </div>
+
+    <div class="stu-stats">
+      <div class="stu-card ${annulled ? "is-annulled" : ""}">
+        <div class="stu-card-label">Загальний бал</div>
+        <div class="stu-card-value">${escapeCell(String(d.total))}<small> / ${escapeCell(String(d.totalMax || "—"))}</small></div>
+        <div class="bar big"><span class="bar-${barTier(d.totalMax > 0 ? d.total / d.totalMax : 0)}" style="width:${pct}%"></span></div>
+        <div class="stu-card-note">${d.totalMax > 0 ? pct + " %" : "—"}${annulled ? " · анульовано" : ""}</div>
+      </div>
+      <div class="stu-card">
+        <div class="stu-card-label">Ручна перевірка</div>
+        <div class="stu-card-value">${d.reviewTotal > 0 ? `${d.reviewed}<small> / ${d.reviewTotal}</small>` : "—"}</div>
+        <div class="bar big"><span class="bar-${revPct >= 100 ? "good" : revPct > 0 ? "mid" : "low"}" style="width:${revPct}%"></span></div>
+        <div class="stu-card-note">${revPct >= 100 ? "Перевірено повністю" : d.reviewTotal > 0 ? "Є неперевірені відповіді" : "—"}</div>
+      </div>
+      <div class="stu-card">
+        <div class="stu-card-label">Тривалість</div>
+        <div class="stu-card-value sm">${escapeCell(durationText(report.startedAt, report.finishedAt))}</div>
+        <div class="stu-card-note">Старт: ${escapeCell(formatDate(report.startedAt))}</div>
+        <div class="stu-card-note">Фініш: ${escapeCell(formatDate(report.finishedAt))}</div>
+      </div>
+    </div>
+
+    <h4 class="stu-h">Бали за предметами</h4>
+    <div class="subjects">${subjectsHtml}</div>`;
+}
+
+function openStudentDialog(sessionId) {
+  const sid = String(sessionId || "");
+  const report = allResults.find((r) => String(r.sessionId) === sid);
+  if (!report) return;
+  if (!studentDialog) {
+    studentDialog = document.createElement("dialog");
+    studentDialog.className = "admin-dialog wide student-dialog";
+    document.body.appendChild(studentDialog);
+    studentDialog.addEventListener("click", onStudentDialogClick);
+    studentDialog.addEventListener("close", () => {
+      studentDialogSid = "";
+    });
+  }
+  studentDialogSid = sid;
+  studentDialog.innerHTML = `
+    <div class="dialog-body">
+      <div id="stuHeaderBox">${renderStudentDialogHeader(report)}</div>
+      <div class="stu-actions">
+        <button type="button" class="btn-admin secondary" data-act="answers">Відповіді та перевірка</button>
+        <button type="button" class="move-btn" data-act="move">${ICON_MOVE}<span>Перенести</span></button>
+        <button type="button" class="delete-btn" data-act="delete">${ICON_TRASH}<span>Видалити</span></button>
+      </div>
+      <div id="stuAnswers" class="stu-answers hidden"></div>
+    </div>`;
+  if (!studentDialog.open) studentDialog.showModal();
+}
+
+/** Після перезавантаження списку (наприклад, після ручної оцінки) оновлюємо шапку попапа. */
+function refreshStudentDialogHeader() {
+  if (!studentDialog || !studentDialog.open || !studentDialogSid) return;
+  const report = allResults.find((r) => String(r.sessionId) === studentDialogSid);
+  const box = document.getElementById("stuHeaderBox");
+  if (report && box) box.innerHTML = renderStudentDialogHeader(report);
+}
+
+async function onStudentDialogClick(e) {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const sid = studentDialogSid;
+  if (act === "close") return studentDialog.close();
+  if (act === "move") {
+    studentDialog.close();
+    return moveRecords("results", [sid]);
+  }
+  if (act === "delete") {
+    try {
+      await deleteResultRecord(sid);
+      selectedResults.delete(sid);
+      refreshBulkBar();
+      studentDialog.close();
+    } catch (err) {
+      window.alert(String(err.message || err));
+    }
+    return;
+  }
+  if (act === "answers") {
+    const box = document.getElementById("stuAnswers");
+    if (!box) return;
+    if (!box.classList.contains("hidden")) {
+      box.classList.add("hidden");
+      btn.textContent = "Відповіді та перевірка";
+      return;
+    }
+    box.classList.remove("hidden");
+    btn.textContent = "Сховати відповіді";
+    box.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
+    try {
+      renderDetailsContent(box, sid, await fetchSessionDetails(sid));
+    } catch (err) {
+      console.error(err);
+      box.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
+    }
+  }
+}
 
 // ===== Навчальні роки / сесії =====
 const PERIOD_STORAGE_KEY = "nmt-admin-period";
