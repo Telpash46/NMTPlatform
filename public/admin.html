@@ -2371,6 +2371,22 @@
       .matrix-table { table-layout: auto; min-width: 560px; }
       .mx-num { width: 46px; }
     }
+
+    /* ===== Єдина таблиця: № + колонка на кожен предмет (перевизначення) ===== */
+    .matrix-table thead tr:first-child th { top: 0; padding: 12px 10px 10px; }
+    .matrix-table .mx-num-h { width: 54px; text-align: center; vertical-align: middle; }
+    .matrix-table .mx-num {
+      width: 54px; text-align: center; font-weight: 800; font-size: 0.85rem; color: var(--text-muted);
+      background: var(--surface-2); border-right: 1px solid var(--border-strong); font-variant-numeric: tabular-nums;
+    }
+    .matrix-table td + td { border-left: 1px solid var(--border); }
+    .matrix-table .res-click { cursor: pointer; transition: filter 0.12s ease; }
+    .matrix-table .res-click:hover { filter: brightness(0.94); }
+    .matrix-table tbody tr:hover .mx-num { color: var(--text); }
+    @media (max-width: 700px) {
+      .matrix-table { min-width: 0; table-layout: auto; }
+      .mx-subj-name { font-size: 0.78rem; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2890,6 +2906,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261005-onetable"></script>
+  <script defer src="/admin.js?v=20261006-onecol"></script>
 </body>
 </html>

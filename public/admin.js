@@ -1973,38 +1973,37 @@ function renderPopupAnswers() {
   }));
   const maxRows = Math.max(0, ...subjects.map((s) => s.shown.length));
 
-  const head1 = subjects
+  // один рядок шапки: «№» + по колонці на кожен предмет
+  const head = subjects
     .map((s) => {
       const ratio = s.total ? s.ok / s.total : 0;
-      return `<th colspan="2" class="mx-subj">
+      return `<th class="mx-subj">
         <div class="mx-subj-name">${escapeCell(s.name)}</div>
         <div class="mx-subj-score"><b>${s.ok}</b> / ${s.total}</div>
         <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
       </th>`;
     })
     .join("");
-  const head2 = subjects.map(() => `<th class="mx-sub">№</th><th class="mx-sub">Результат</th>`).join("");
 
+  // загальна нумерація рядків; клітинку з результатом можна натиснути, щоб побачити питання
   let body = "";
   for (let i = 0; i < maxRows; i += 1) {
-    body += "<tr>";
-    subjects.forEach((s, idx) => {
+    body += `<tr><td class="mx-num">${i + 1}</td>`;
+    subjects.forEach((s) => {
       const a = s.shown[i];
-      const sepClass = idx > 0 ? " mx-sep" : "";
       if (!a) {
-        body += `<td class="mx-num mx-empty${sepClass}"></td><td class="mx-empty"></td>`;
+        body += `<td class="mx-empty"></td>`;
         return;
       }
       const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
       const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-      body += `<td class="mx-num${sepClass}"><button type="button" class="qnum-btn" data-qid="${escapeCell(
-        String(a.questionId)
-      )}" title="Показати питання">${escapeCell(String(a.questionNumber ?? "?"))}</button></td>
-        <td class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</td>`;
+      body += `<td class="res-cell res-${st} res-click" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(
+        String(a.status || "")
+      )} — натисніть, щоб побачити питання">${sym}</td>`;
     });
     body += "</tr>";
   }
-  if (!maxRows) body = `<tr><td colspan="${subjects.length * 2}" class="qempty">Помилок немає 🎉</td></tr>`;
+  if (!maxRows) body = `<tr><td colspan="${subjects.length + 1}" class="qempty">Помилок немає 🎉</td></tr>`;
 
   box.innerHTML = `
     <div class="ans-summary">
@@ -2015,7 +2014,7 @@ function renderPopupAnswers() {
     </div>
     <div class="matrix-wrap">
       <table class="matrix-table">
-        <thead><tr>${head1}</tr><tr>${head2}</tr></thead>
+        <thead><tr><th class="mx-num-h">№</th>${head}</tr></thead>
         <tbody>${body}</tbody>
       </table>
     </div>`;
