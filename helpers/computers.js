@@ -51,6 +51,7 @@ async function moveDeviceToNumber(deviceId, number) {
     const carry = {};
     if (!target.note && old.note) carry.note = old.note;
     if (old.blocked && !target.blocked) carry.blocked = true;
+    if (!target.groupId && old.groupId) carry.groupId = old.groupId;
     if (Object.keys(carry).length) await Computer.updateOne({ _id: target._id }, { $set: carry });
     await Computer.deleteOne({ _id: old._id });
     rt.emitToAdmin("computer-removed", { id: String(old._id), number: old.number });

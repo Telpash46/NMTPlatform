@@ -7,6 +7,7 @@
 const mongoose = require("mongoose");
 const Computer = require("../models/Computer");
 const Session = require("../models/Session");
+const ComputerGroup = require("../models/ComputerGroup");
 const { normalizeComputerNumber, touchComputer, isHiddenComputer } = require("../helpers/computers");
 const rt = require("../helpers/realtime");
 
@@ -19,6 +20,7 @@ function buildComputerRow(c, session) {
     id: String(c._id),
     number: c.number,
     note: c.note || "",
+    groupId: c.groupId ? String(c.groupId) : "",
     blocked: !!c.blocked,
     online: last > 0 && Date.now() - last < ONLINE_MS, // лише запасний варіант; з WebSocket онлайн визначає присутність
     lastSeenAt: c.lastSeenAt || null,
@@ -131,8 +133,9 @@ exports.realtimeAuth = (req, res) => {
 /** GET /admin/computers — швидкий список (один легкий запит + активні сесії без питань) */
 exports.getComputers = async (_req, res) => {
   try {
-    const [computers, active] = await Promise.all([
+    const [computers, groups, active] = await Promise.all([
       Computer.find().lean(),
+      listGroups(),
       Session.find({ status: "active", computerNumber: { $ne: "" } })
         .select("userId computerNumber currentBlock inBreak startedAt answers questionsTotal")
         .populate("userId", "login surname name class")
@@ -148,10 +151,83 @@ exports.getComputers = async (_req, res) => {
       .sort((a, b) => String(a.number).localeCompare(String(b.number), "uk", { numeric: true, sensitivity: "base" }))
       .map((c) => buildComputerRow(c, byNumber.get(c.number)));
     res.set("Cache-Control", "no-store");
-    res.json({ success: true, computers: rows });
+    res.json({ success: true, computers: rows, groups });
   } catch (err) {
     console.error("[getComputers]", err);
     res.status(500).json({ success: false, message: "Не вдалося отримати комп'ютери" });
+  }
+};
+
+/* ===== Групи комп'ютерів ===== */
+
+async function listGroups() {
+  const groups = await ComputerGroup.find().lean();
+  return groups
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "uk", { numeric: true, sensitivity: "base" }))
+    .map((g) => ({ id: String(g._id), name: g.name }));
+}
+
+function normalizeGroupName(value) {
+  return String(value == null ? "" : value).trim().replace(/\s+/g, " ").slice(0, 40);
+}
+
+/** GET /admin/computer-groups */
+exports.getComputerGroups = async (_req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, groups: await listGroups() });
+  } catch (err) {
+    console.error("[getComputerGroups]", err);
+    res.status(500).json({ success: false, message: "Не вдалося отримати групи" });
+  }
+};
+
+/** POST /admin/computer-groups — { name } */
+exports.createComputerGroup = async (req, res) => {
+  try {
+    const name = normalizeGroupName(req.body && req.body.name);
+    if (!name) return res.status(400).json({ success: false, message: "Вкажіть назву групи." });
+    if (await ComputerGroup.exists({ name })) {
+      return res.status(409).json({ success: false, message: "Група з такою назвою вже є." });
+    }
+    const g = await ComputerGroup.create({ name });
+    res.json({ success: true, group: { id: String(g._id), name: g.name } });
+  } catch (err) {
+    console.error("[createComputerGroup]", err);
+    res.status(500).json({ success: false, message: "Не вдалося створити групу" });
+  }
+};
+
+/** POST /admin/computer-groups/:id — { name } (перейменувати) */
+exports.updateComputerGroup = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const name = normalizeGroupName(req.body && req.body.name);
+    if (!name) return res.status(400).json({ success: false, message: "Вкажіть назву групи." });
+    if (await ComputerGroup.exists({ name, _id: { $ne: id } })) {
+      return res.status(409).json({ success: false, message: "Група з такою назвою вже є." });
+    }
+    const g = await ComputerGroup.findByIdAndUpdate(id, { $set: { name } }, { new: true }).lean();
+    if (!g) return res.status(404).json({ success: false, message: "Групу не знайдено" });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[updateComputerGroup]", err);
+    res.status(500).json({ success: false, message: "Не вдалося змінити групу" });
+  }
+};
+
+/** DELETE /admin/computer-groups/:id — комп'ютери групи лишаються, але вже без групи */
+exports.deleteComputerGroup = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    await ComputerGroup.deleteOne({ _id: id });
+    await Computer.updateMany({ groupId: id }, { $set: { groupId: null } });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[deleteComputerGroup]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити групу" });
   }
 };
 
@@ -187,6 +263,16 @@ exports.updateComputer = async (req, res) => {
     const set = {};
     if (typeof req.body.note === "string") set.note = req.body.note.trim().slice(0, 200);
     if (typeof req.body.blocked === "boolean") set.blocked = req.body.blocked;
+    if (req.body.groupId !== undefined) {
+      const gid = String(req.body.groupId || "");
+      if (!gid) set.groupId = null;
+      else {
+        if (!mongoose.isValidObjectId(gid) || !(await ComputerGroup.exists({ _id: gid }))) {
+          return res.status(400).json({ success: false, message: "Групу не знайдено." });
+        }
+        set.groupId = gid;
+      }
+    }
     let renamedTo = "";
     if (req.body.number != null) {
       const number = normalizeComputerNumber(req.body.number);

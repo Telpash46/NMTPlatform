@@ -1522,8 +1522,17 @@ exports.adminSetTimer = async (req, res) => {
     if (!Number.isFinite(seconds) || seconds < 0) {
       return res.status(400).json({ success: false, message: "Некорректное значение секунд" });
     }
-    // Найти все активные сессии
-    const sessions = await Session.find({ status: "active", isFinished: { $ne: true }, annulled: { $ne: true } });
+    // groupId — лише сесії на комп'ютерах цієї групи; без нього — усі активні сесії
+    const groupId = String(req.body.groupId || "");
+    const filter = { status: "active", isFinished: { $ne: true }, annulled: { $ne: true } };
+    if (groupId) {
+      if (!mongoose.isValidObjectId(groupId)) {
+        return res.status(400).json({ success: false, message: "Некоректна група" });
+      }
+      const numbers = await require("../models/Computer").find({ groupId }).distinct("number");
+      filter.computerNumber = { $in: numbers };
+    }
+    const sessions = await Session.find(filter);
     let updated = 0;
     const timerUpdatedAt = new Date();
     for (const session of sessions) {
@@ -1539,11 +1548,17 @@ exports.adminSetTimer = async (req, res) => {
       updated++;
     }
     // учні отримують новий час миттєво через WebSocket (канал exam-timer)
-    require("../helpers/realtime").emitToStudents("timer-set", {
-      seconds,
-      updatedAt: timerUpdatedAt.toISOString(),
-      at: Date.now(),
-    });
+    const rt = require("../helpers/realtime");
+    const payload = { seconds, updatedAt: timerUpdatedAt.toISOString(), at: Date.now() };
+    if (!groupId) {
+      rt.emitToStudents("timer-set", payload);
+    } else {
+      // для групи — окрема подія зі списком сесій (частинами, щоб не перевищити ліміт повідомлення)
+      const ids = sessions.map((s) => String(s._id));
+      for (let i = 0; i < ids.length; i += 200) {
+        rt.emitToStudents("timer-set-ids", { ...payload, sessionIds: ids.slice(i, i + 200) });
+      }
+    }
     res.json({ success: true, updated });
   } catch (err) {
     console.error("[adminSetTimer]", err);

@@ -2598,7 +2598,7 @@ var studentId;
       });
       const channel = pusher.subscribe(cfg.channel);
       // адмін змінив час для всіх активних сесій
-      channel.bind("timer-set", (e) => {
+      const applyAdminTimer = (e) => {
         if (timerMode !== "student" || timerPhase === "break") return;
         const secs = Number(e && e.seconds);
         if (!Number.isFinite(secs)) return;
@@ -2606,6 +2606,11 @@ var studentId;
         if (e.updatedAt) lastTimerUpdatedAt = String(e.updatedAt);
         showToast("Час на виконання тесту було змінено адміністратором.");
         tickTimer();
+      };
+      channel.bind("timer-set", applyAdminTimer);
+      // адмін змінив час лише для групи комп'ютерів — подія містить перелік сесій
+      channel.bind("timer-set-ids", (e) => {
+        if (e && Array.isArray(e.sessionIds) && sessionId && e.sessionIds.includes(String(sessionId))) applyAdminTimer(e);
       });
       // адмін достроково завершив саме цю сесію
       // команди адміна для цього комп'ютера

@@ -2404,17 +2404,65 @@ function pcState(c) {
 
 const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", online: "На зв’язку", offline: "Не на зв’язку" };
 
+// --- групи комп'ютерів ---
+let pcGroups = []; // [{ id, name }]
+
+function pcGroupName(id) {
+  const g = id ? pcGroups.find((x) => x.id === id) : null;
+  return g ? g.name : "";
+}
+
+function pcFillGroupSelect(sel, firstLabel, withNone) {
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML =
+    `<option value="">${firstLabel}</option>` +
+    (withNone ? '<option value="none">Без групи</option>' : "") +
+    pcGroups.map((g) => `<option value="${escapeCell(g.id)}">${escapeCell(g.name)}</option>`).join("");
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+}
+
+/** Список груп (чипи), фільтр у «Комп'ютерах» і вибір групи для таймера. */
+function renderPcGroups() {
+  const box = document.getElementById("pcGroupList");
+  if (box) {
+    box.innerHTML = pcGroups
+      .map((g) => {
+        const n = pcList.filter((c) => c.groupId === g.id).length;
+        return `<span class="pc-group-chip" data-gid="${escapeCell(g.id)}">${escapeCell(g.name)} <small>${n}</small>
+          <button type="button" data-gact="rename" title="Перейменувати" aria-label="Перейменувати">✎</button>
+          <button type="button" data-gact="delete" title="Видалити групу" aria-label="Видалити">✕</button></span>`;
+      })
+      .join("");
+  }
+  pcFillGroupSelect(document.getElementById("pcGroupFilter"), "Усі групи", true);
+  pcFillGroupSelect(document.getElementById("setTimerGroup"), "Усі групи", false);
+}
+
+async function loadPcGroups() {
+  try {
+    const res = await fetch("/admin/computer-groups");
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.groups)) {
+      pcGroups = data.groups;
+      renderPcGroups();
+    }
+  } catch (_) {}
+}
+
 function pcFiltered() {
   const q = String(document.getElementById("pcSearch")?.value || "").trim().toLowerCase();
   const f = String(document.getElementById("pcFilter")?.value || "");
+  const gf = String(document.getElementById("pcGroupFilter")?.value || "");
   return pcList.filter((c) => {
     const st = pcState(c);
+    if (gf === "none" ? !!pcGroupName(c.groupId) : gf && c.groupId !== gf) return false;
     if (f === "online" && !(pcIsOnline(c) || c.session)) return false;
     if (f === "test" && st !== "test") return false;
     if (f === "blocked" && !c.blocked) return false;
     if (f === "offline" && (pcIsOnline(c) || c.session)) return false;
     if (q) {
-      const hay = `${c.number} ${c.note} ${c.lastLogin} ${c.lastUserName} ${c.session ? c.session.fullName + " " + c.session.login : ""}`.toLowerCase();
+      const hay = `${c.number} ${pcGroupName(c.groupId)} ${c.note} ${c.lastLogin} ${c.lastUserName} ${c.session ? c.session.fullName + " " + c.session.login : ""}`.toLowerCase();
       if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
     }
     return true;
@@ -2459,6 +2507,10 @@ function renderComputers() {
           <span title="IP-адреса">🌐 ${escapeCell(c.lastIp || "—")}</span>
           <span title="Браузер">💻 ${escapeCell(pcBrowser(c.lastUserAgent))}</span>
         </div>
+        <select class="pc-group-sel" data-group-sel title="Група комп’ютера" aria-label="Група комп’ютера">
+          <option value="">Без групи</option>
+          ${pcGroups.map((g) => `<option value="${escapeCell(g.id)}"${g.id === c.groupId ? " selected" : ""}>${escapeCell(g.name)}</option>`).join("")}
+        </select>
         <div class="pc-actions">
           <button type="button" class="pc-act ${c.blocked ? "pc-act-ok" : "pc-act-bad"}" data-act="block">${c.blocked ? "🔓 Розблокувати" : "🔒 Заблокувати"}</button>
           <button type="button" class="pc-act" data-act="note">Нотатка</button>
@@ -2543,6 +2595,8 @@ async function loadComputers() {
     const data = await res.json();
     if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати комп’ютери");
     pcList = data.computers || [];
+    if (Array.isArray(data.groups)) pcGroups = data.groups;
+    renderPcGroups();
     renderComputers();
     pcCacheSave();
   } catch (e) {
@@ -2666,6 +2720,67 @@ pcGrid?.addEventListener("click", async (e) => {
     window.alert(String(err.message || err));
   }
 });
+
+// група комп'ютера — випадаючий список просто на картці
+pcGrid?.addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-group-sel]");
+  if (!sel) return;
+  const c = pcList.find((x) => x.id === sel.closest(".pc-card")?.dataset.id);
+  if (!c) return;
+  try {
+    await pcApi(`/admin/computers/${encodeURIComponent(c.id)}`, "POST", { groupId: sel.value });
+    c.groupId = sel.value;
+    renderPcGroups();
+    renderComputers();
+    pcCacheSave();
+  } catch (err) {
+    window.alert(String(err.message || err));
+    renderComputers();
+  }
+});
+
+document.getElementById("pcGroupFilter")?.addEventListener("change", renderComputers);
+
+async function pcAddGroup() {
+  const input = document.getElementById("pcNewGroup");
+  const name = String(input?.value || "").trim();
+  if (!name) return window.alert("Вкажіть назву групи.");
+  try {
+    await pcApi("/admin/computer-groups", "POST", { name });
+    input.value = "";
+    await loadPcGroups();
+    renderComputers();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+}
+document.getElementById("pcAddGroupBtn")?.addEventListener("click", pcAddGroup);
+document.getElementById("pcNewGroup")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") pcAddGroup();
+});
+
+document.getElementById("pcGroupList")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-gact]");
+  if (!btn) return;
+  const g = pcGroups.find((x) => x.id === btn.closest("[data-gid]")?.dataset.gid);
+  if (!g) return;
+  try {
+    if (btn.dataset.gact === "rename") {
+      const name = window.prompt("Нова назва групи:", g.name);
+      if (!name || name.trim() === g.name) return;
+      await pcApi(`/admin/computer-groups/${encodeURIComponent(g.id)}`, "POST", { name });
+    } else {
+      if (!window.confirm(`Видалити групу «${g.name}»? Комп’ютери залишаться, але вже без групи.`)) return;
+      await pcApi(`/admin/computer-groups/${encodeURIComponent(g.id)}`, "DELETE");
+    }
+    pcLoading = false;
+    await loadComputers(); // оновлює і групи, і картки
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+});
+
+loadPcGroups(); // групи потрібні й у «Інструментах» (таймер), навіть якщо «Комп'ютери» не відкривали
 
 document.getElementById("pcSearch")?.addEventListener("input", renderComputers);
 document.getElementById("pcFilter")?.addEventListener("change", renderComputers);
@@ -3299,13 +3414,21 @@ const setTimerStatus = document.getElementById("setTimerStatus");
 if (setTimerBtn && setTimerSeconds) {
   setTimerBtn.addEventListener("click", async () => {
     const seconds = Number(setTimerSeconds.value);
+    if (setTimerSeconds.value.trim() === "" || !Number.isFinite(seconds) || seconds < 0) {
+      setTimerStatus.textContent = "Вкажіть кількість секунд.";
+      return;
+    }
+    const groupSel = document.getElementById("setTimerGroup");
+    const groupId = groupSel ? groupSel.value : "";
+    const target = groupId ? `групи «${groupSel.options[groupSel.selectedIndex].text}»` : "УСІХ активних сесій";
+    if (!window.confirm(`Встановити ${seconds} с залишку часу для ${target}?`)) return;
     setTimerStatus.textContent = "Виконується...";
     setTimerBtn.disabled = true;
     try {
       const resp = await fetch("/admin/set-timer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seconds })
+        body: JSON.stringify({ seconds, groupId })
       });
       const data = await resp.json();
       if (data.success) {

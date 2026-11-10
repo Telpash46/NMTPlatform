@@ -2494,6 +2494,16 @@
       height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
       background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem;
     }
+    .pc-groups { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 10px; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 14px; }
+    .pc-groups-title { font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .pc-group-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pc-group-list:empty::after { content: "ще немає"; font-size: 0.82rem; color: var(--text-muted); }
+    .pc-group-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--primary-soft); color: var(--text); font-size: 0.82rem; font-weight: 700; }
+    .pc-group-chip small { font-weight: 600; color: var(--text-muted); }
+    .pc-group-chip button { width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; font-size: 0.8rem; line-height: 1; }
+    .pc-group-chip button:hover { background: var(--surface-3); }
+    .pc-group-sel { height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.78rem; font-weight: 700; max-width: 100%; }
+    #setTimerGroup { height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem; }
     .pc-new { width: 120px; }
     .pc-new.wide { width: 220px; }
     .pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
@@ -2985,9 +2995,18 @@
               <option value="blocked">Заблоковані</option>
               <option value="offline">Не на зв'язку</option>
             </select>
+            <select id="pcGroupFilter" aria-label="Група">
+              <option value="">Усі групи</option>
+            </select>
             <input type="text" id="pcNewNumber" class="pc-new" placeholder="№ нового ПК" maxlength="12" autocomplete="off" />
             <input type="text" id="pcNewNote" class="pc-new wide" placeholder="Нотатка (необов'язково)" maxlength="200" autocomplete="off" />
             <button type="button" id="pcAddBtn" class="btn-admin">Додати</button>
+          </div>
+          <div class="pc-groups">
+            <span class="pc-groups-title">Групи:</span>
+            <div id="pcGroupList" class="pc-group-list"></div>
+            <input type="text" id="pcNewGroup" class="pc-new wide" placeholder="Назва нової групи" maxlength="40" autocomplete="off" />
+            <button type="button" id="pcAddGroupBtn" class="btn-admin secondary">Додати групу</button>
           </div>
           <div id="pcStatus" class="status-line">Завантаження...</div>
           <div id="pcGrid" class="pc-grid"></div>
@@ -3066,12 +3085,15 @@
             </div>
             <div>
               <h3 class="card-title">Масове керування таймером</h3>
-              <p class="card-desc">Встановити однаковий залишок часу для всіх активних сесій.</p>
+              <p class="card-desc">Встановити однаковий залишок часу для активних сесій: усіх одразу або лише на комп'ютерах обраної групи (групи налаштовуються у розділі «Комп'ютери»).</p>
             </div>
           </div>
           <div class="timer-row">
+            <select id="setTimerGroup" aria-label="Група комп'ютерів">
+              <option value="">Усі групи</option>
+            </select>
             <input type="number" id="setTimerSeconds" min="0" placeholder="Секунд" />
-            <button type="button" id="setTimerBtn" class="btn-admin success">Встановити час для всіх</button>
+            <button type="button" id="setTimerBtn" class="btn-admin success">Встановити час</button>
             <span id="setTimerStatus" class="hint" style="margin: 0;"></span>
           </div>
         </div>
@@ -3096,6 +3118,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261018-pcfix"></script>
+  <script defer src="/admin.js?v=20261110-groups"></script>
 </body>
 </html>
