@@ -244,7 +244,7 @@ function createDetailsRow(report, index) {
   detailsRow.style.display = "none";
 
   const cell = document.createElement("td");
-  cell.colSpan = 15;
+  cell.colSpan = 16;
 
   cell.innerHTML = `<div class="hint">Натисніть "Детальніше", щоб завантажити звіт по відповідях.</div>`;
 
@@ -632,7 +632,7 @@ function renderTable(results) {
     if (resultsViewMode === "new") {
       resultsHead.innerHTML = `
         <tr class="group-head">
-          <th colspan="4">Учень</th>
+          <th colspan="5">Учень</th>
           <th colspan="2">Іспит</th>
           <th colspan="5">Бали</th>
           <th colspan="1">Ручна перевірка</th>
@@ -641,6 +641,7 @@ function renderTable(results) {
           <th colspan="1">Дії</th>
         </tr>
         <tr>
+          <th class="col-check"><input type="checkbox" class="row-check-all" aria-label="Вибрати всі" /></th>
           <th>№</th>
           <th data-sort="name">ПІБ</th>
           <th data-sort="class">Клас</th>
@@ -661,6 +662,7 @@ function renderTable(results) {
     } else {
       resultsHead.innerHTML = `
         <tr>
+          <th class="col-check"><input type="checkbox" class="row-check-all" aria-label="Вибрати всі" /></th>
           <th>№</th>
           <th data-sort="name">ПІБ</th>
           <th data-sort="class">Клас</th>
@@ -683,7 +685,7 @@ function renderTable(results) {
   markSortedHeader();
   if (!Array.isArray(results) || results.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="15">Немає результатів для відображення.</td>`;
+    tr.innerHTML = `<td colspan="16">Немає результатів для відображення.</td>`;
     resultsBody.appendChild(tr);
     return;
   }
@@ -745,17 +747,18 @@ function appendResultRows(results, offset) {
     }
 
     row.innerHTML = `
+      <td data-label="" class="col-check"><input type="checkbox" class="row-check" data-sid="${escapeCell(String(report.sessionId || ""))}" ${selectedResults.has(String(report.sessionId || "")) ? "checked" : ""} aria-label="Вибрати запис" /></td>
       <td data-label="№" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(String(index + 1))}</td>
-      <td data-label="ПІБ" class="${resultsViewMode === "new" ? "name-cell" : ""}">${escapeCell(fullName)}</td>
+      <td data-label="ПІБ" class="${resultsViewMode === "new" ? "name-cell" : ""}"><div class="person"><span class="avatar" style="--h:${avatarHue(fullName)}">${escapeCell(initials(fullName))}</span><span class="person-text"><strong>${escapeCell(fullName)}</strong>${periodChipHtml(report.periodId)}</span></div></td>
       <td data-label="Клас">${escapeCell(report.className || report.class || "—")}</td>
       <td data-label="Логін" class="${resultsViewMode === "new" ? "login-cell" : ""}">${escapeCell(report.login || "—")}</td>
       <td data-label="Варіант">${escapeCell(String(variant))}</td>
       <td data-label="${resultsViewMode === "new" ? "Предмет" : "Предмет за вибором"}">${escapeCell(report.electiveSubject || "—")}</td>
-      <td data-label="Укр. мова" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(ukrScore, ukrMaxScore))}</td>
-      <td data-label="Математика" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(mathSubjectScore, mathMaxScore))}</td>
+      <td data-label="Укр. мова" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(ukrScore, ukrMaxScore)}</td>
+      <td data-label="Математика" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(mathSubjectScore, mathMaxScore)}</td>
       <td data-label="Історія" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(historySubjectScore, historyMaxScore))}</td>
-      <td data-label="${resultsViewMode === "new" ? "За вибором" : "За вибором (бали)"}" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(electiveScore, electiveMaxScore))}</td>
-      <td data-label="Усього" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(total, totalMaxScore))}</td>
+      <td data-label="${resultsViewMode === "new" ? "За вибором" : "За вибором (бали)"}" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(electiveScore, electiveMaxScore)}</td>
+      <td data-label="Усього" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(total, totalMaxScore, true)}</td>
       <td data-label="Ручна перевірка" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(reviewText)}<br/>${reviewBadge}</td>
       <td data-label="Завершено">${formatDate(report.finishedAt)}</td>
       <td data-label="Статус">${sessionStatusBadge(report.status || "—")}</td>
@@ -867,7 +870,7 @@ function updateResultsLoadingUI() {
     const tr = document.createElement("tr");
     tr.id = "resultsSkeletonRow";
     tr.className = "skeleton-row";
-    tr.innerHTML = `<td colspan="15"><div class="skeleton-line"></div></td>`;
+    tr.innerHTML = `<td colspan="16"><div class="skeleton-line"></div></td>`;
     resultsBody.appendChild(tr);
   }
   const btn = document.getElementById("resultsMoreBtn");

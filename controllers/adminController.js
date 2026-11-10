@@ -488,6 +488,7 @@ async function buildAdminRowFromSession(s, opts = {}) {
 
   return {
     sessionId: item.sessionId ?? s._id.toString(),
+    periodId: s.periodId ? String(s.periodId) : "",
     userId: userId != null ? String(userId) : "",
     login: user?.login || "—",
     fullName,
@@ -1301,7 +1302,7 @@ exports.getAdminStudents = async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 100);
     if (q) filter.$and = [userSearchFilter(q)];
     let query = User.find(filter)
-      .select("name surname class electiveSubject login password createdAt")
+      .select("name surname class electiveSubject login password createdAt periodId")
       .sort({ createdAt: -1, _id: -1 });
     if (skip) query = query.skip(skip);
     if (limit) query = query.limit(limit);
@@ -1312,6 +1313,7 @@ exports.getAdminStudents = async (req, res) => {
 
     const rows = users.map((u) => ({
       id: String(u._id),
+      periodId: u.periodId ? String(u.periodId) : "",
       fullName: `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—",
       className: u.class || "—",
       electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
@@ -1719,5 +1721,112 @@ exports.splitPeriodsByDate = async (req, res) => {
   } catch (err) {
     console.error("[splitPeriodsByDate]", err);
     res.status(500).json({ success: false, message: "Не вдалося виконати перенос" });
+  }
+};
+
+/** POST /admin/periods/:id — перейменувати: { year, name } */
+exports.updatePeriod = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: "Некоректний id періоду" });
+    }
+    const year = String((req.body && req.body.year) || "").trim().slice(0, 20);
+    const name = String((req.body && req.body.name) || "").trim().slice(0, 80);
+    if (!year || !name) {
+      return res.status(400).json({ success: false, message: "Вкажіть навчальний рік і назву сесії." });
+    }
+    const clash = await Period.findOne({ year, name, _id: { $ne: id } }).lean();
+    if (clash) return res.status(409).json({ success: false, message: "Такий період уже існує." });
+    const p = await Period.findByIdAndUpdate(id, { $set: { year, name } }, { new: true });
+    if (!p) return res.status(404).json({ success: false, message: "Період не знайдено" });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[updatePeriod]", err);
+    res.status(500).json({ success: false, message: "Не вдалося змінити період" });
+  }
+};
+
+/** DELETE /admin/periods/:id?moveTo=<id> — видалити період; дані переносяться у moveTo (обов'язково, якщо вони є) */
+exports.deletePeriod = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: "Некоректний id періоду" });
+    }
+    const p = await Period.findById(id);
+    if (!p) return res.status(404).json({ success: false, message: "Період не знайдено" });
+    if ((await Period.countDocuments()) <= 1) {
+      return res.status(400).json({ success: false, message: "Не можна видалити останній період." });
+    }
+    const [uc, sc] = await Promise.all([User.countDocuments({ periodId: p._id }), Session.countDocuments({ periodId: p._id })]);
+    const moveTo = String(req.query.moveTo || "");
+    if (uc + sc > 0) {
+      if (!mongoose.isValidObjectId(moveTo) || moveTo === id || !(await Period.exists({ _id: moveTo }))) {
+        return res.status(409).json({
+          success: false,
+          message: `У періоді є дані (учнів: ${uc}, результатів: ${sc}). Оберіть період, куди їх перенести.`,
+        });
+      }
+      await Promise.all([
+        User.updateMany({ periodId: p._id }, { $set: { periodId: moveTo } }),
+        Session.updateMany({ periodId: p._id }, { $set: { periodId: moveTo } }),
+      ]);
+    }
+    const wasCurrent = !!p.isCurrent;
+    await Period.deleteOne({ _id: p._id });
+    if (wasCurrent) {
+      const next = (mongoose.isValidObjectId(moveTo) && (await Period.findById(moveTo))) || (await Period.findOne().sort({ year: -1 }));
+      if (next) await Period.updateOne({ _id: next._id }, { $set: { isCurrent: true } });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[deletePeriod]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити період" });
+  }
+};
+
+/**
+ * POST /admin/move — ручний перенос записів в інший період.
+ * body: { type: "results" | "students", ids: [...], periodId, alsoRelated: boolean }
+ *  results + alsoRelated  → разом з учнями цих результатів;
+ *  students + alsoRelated → разом з усіма результатами цих учнів.
+ */
+exports.moveRecordsToPeriod = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const type = body.type === "students" ? "students" : "results";
+    const ids = (Array.isArray(body.ids) ? body.ids : [])
+      .map(String)
+      .filter((x) => mongoose.isValidObjectId(x))
+      .slice(0, 1000);
+    const target = String(body.periodId || "");
+    if (!ids.length) return res.status(400).json({ success: false, message: "Не вибрано жодного запису." });
+    if (!mongoose.isValidObjectId(target) || !(await Period.exists({ _id: target }))) {
+      return res.status(400).json({ success: false, message: "Оберіть період, куди перенести." });
+    }
+    const also = body.alsoRelated === true;
+    let movedResults = 0;
+    let movedStudents = 0;
+    if (type === "results") {
+      const r = await Session.updateMany({ _id: { $in: ids } }, { $set: { periodId: target } });
+      movedResults = r.modifiedCount || 0;
+      if (also) {
+        const userIds = await Session.distinct("userId", { _id: { $in: ids } });
+        const u = await User.updateMany({ _id: { $in: userIds } }, { $set: { periodId: target } });
+        movedStudents = u.modifiedCount || 0;
+      }
+    } else {
+      const u = await User.updateMany({ _id: { $in: ids } }, { $set: { periodId: target } });
+      movedStudents = u.modifiedCount || 0;
+      if (also) {
+        const r = await Session.updateMany({ userId: { $in: ids } }, { $set: { periodId: target } });
+        movedResults = r.modifiedCount || 0;
+      }
+    }
+    res.json({ success: true, movedResults, movedStudents });
+  } catch (err) {
+    console.error("[moveRecordsToPeriod]", err);
+    res.status(500).json({ success: false, message: "Не вдалося перенести записи" });
   }
 };
