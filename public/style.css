@@ -172,66 +172,66 @@ button:active {
   border: 3px solid blue;
 }
 
-.exam-closed-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  margin: 0 0 18px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #fff8ec 0%, #fff1dc 100%);
-  border: 1px solid #f3d3a0;
-  border-left: 5px solid #e8962e;
-  box-shadow: 0 6px 16px rgba(232, 150, 46, 0.14);
-  animation: exam-closed-in 0.3s ease-out;
-}
+/* ===== Тестування закрито: замість форми входу ===== */
+.hidden { display: none !important; }
 
-.exam-closed-banner.hidden {
-  display: none;
+/* поки статус невідомий — нічого не показуємо, щоб форма не блимала */
+#studentView.gate-pending > * { visibility: hidden; }
+
+.exam-closed {
+  text-align: center;
+  padding: 26px 20px 22px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #fffaf0 0%, #fff0d9 100%);
+  border: 1px solid #f3d3a0;
+  box-shadow: 0 8px 22px rgba(232, 150, 46, 0.16);
+  animation: exam-closed-in 0.35s ease-out;
 }
 
 @keyframes exam-closed-in {
-  from { opacity: 0; transform: translateY(-6px); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
 
 .exam-closed-icon {
-  flex: none;
-  width: 42px;
-  height: 42px;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
-  background: #e8962e;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f0a544 0%, #e08a1c 100%);
   color: #fff;
-  box-shadow: 0 4px 10px rgba(232, 150, 46, 0.35);
+  box-shadow: 0 0 0 8px rgba(232, 150, 46, 0.14), 0 8px 18px rgba(232, 150, 46, 0.4);
 }
 
-.exam-closed-body { min-width: 0; }
-
 .exam-closed-title {
-  margin: 0 0 3px;
-  font-size: 1.02rem;
+  margin: 0 0 8px;
+  font-size: 1.4rem;
   font-weight: 800;
   color: #8a4b08;
 }
 
 .exam-closed-text {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.45;
+  font-size: 0.96rem;
+  line-height: 1.5;
   color: #6a4a1e;
 }
 
 .exam-closed-wait {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin: 9px 0 0;
-  font-size: 0.8rem;
+  gap: 9px;
+  margin: 16px 0 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid #f3d3a0;
+  font-size: 0.82rem;
   font-weight: 600;
-  color: #a06a22;
+  color: #8f5d1c;
 }
 
 .exam-closed-dot {
@@ -249,8 +249,45 @@ button:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .exam-closed-banner, .exam-closed-dot { animation: none; }
+  .exam-closed, .exam-closed-dot { animation: none; }
 }
+
+/* ===== Окремий вхід для адміністраторів ===== */
+.admin-view-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #eef2fb;
+  color: #1f3c88;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.link-btn {
+  display: block;
+  width: auto;
+  margin: 14px auto 0;
+  padding: 6px 10px;
+  background: none;
+  color: #5a6b8f;
+  font-size: 0.88rem;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.link-btn:hover {
+  filter: none;
+  box-shadow: none;
+  color: #1f3c88;
+  background: #eef2fb;
+}
+
+#message:empty { display: none; }
+
 /* ===== Номер комп'ютера ===== */
 .pc-modal {
   position: fixed; inset: 0; z-index: 1000;

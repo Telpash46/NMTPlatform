@@ -1,9 +1,16 @@
 const loginForm = document.getElementById("loginForm");
 const message = document.getElementById("message");
 
-/* Банер «Тестування закрито»: показуємо лише коли сервер підтвердив, що воно справді закрите. */
+const studentView = document.getElementById("studentView");
+const adminView = document.getElementById("adminView");
+const adminToggle = document.getElementById("adminToggle");
+const adminLoginForm = document.getElementById("adminLoginForm");
+
+/* «Тестування закрито» показуємо ЗАМІСТЬ форми учня — лише коли сервер підтвердив, що воно справді закрите. */
 function setExamClosedBanner(closed) {
   document.getElementById("examClosedBanner")?.classList.toggle("hidden", !closed);
+  loginForm.classList.toggle("hidden", closed);
+  if (closed && !isAdminView()) message.textContent = "";
 }
 
 async function refreshExamStatus() {
@@ -14,8 +21,62 @@ async function refreshExamStatus() {
     if (d && typeof d.testingOpen === "boolean") setExamClosedBanner(!d.testingOpen);
   } catch (_) {
     /* ігноруємо — форма лишається активною */
+  } finally {
+    studentView?.classList.remove("gate-pending");
   }
 }
+
+/* --- Окрема форма входу для адміністраторів (за додатковою кнопкою) --- */
+function isAdminView() {
+  return !!adminView && !adminView.classList.contains("hidden");
+}
+
+function showAdminView(on) {
+  adminView.classList.toggle("hidden", !on);
+  studentView.classList.toggle("hidden", on);
+  adminToggle.textContent = on ? "← Вхід для учнів" : "Вхід для адміністратора";
+  message.textContent = "";
+  if (on) {
+    pcModal?.classList.add("hidden"); // адміну номер комп'ютера не потрібен
+    setTimeout(() => document.getElementById("adminUsername").focus(), 50);
+  } else if (!getComputerNumber()) {
+    openPcModal();
+  }
+}
+
+adminToggle?.addEventListener("click", () => showAdminView(!isAdminView()));
+document.getElementById("pcAdmin")?.addEventListener("click", () => showAdminView(true));
+
+adminLoginForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  message.textContent = "";
+  const username = document.getElementById("adminUsername").value.trim();
+  const password = document.getElementById("adminPassword").value;
+  try {
+    const response = await fetch("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, variant: 1 }),
+    });
+    const data = await response.json();
+    const role = String(data.user?.role || "student").trim().toLowerCase();
+    if (data.success && role !== "student") {
+      clearOldTestSession();
+      localStorage.setItem("user", JSON.stringify(data.user));
+      window.location.href = "/admin";
+    } else if (data.success) {
+      message.textContent = "Ця форма лише для адміністраторів. Учні входять через основну форму.";
+    } else if (response.status === 403) {
+      // 403 отримують лише учнівські акаунти (тестування закрите / ПК заблоковано)
+      message.textContent = "Ця форма лише для адміністраторів.";
+    } else {
+      message.textContent = data.message || "Невірний логін або пароль";
+    }
+  } catch (error) {
+    console.error("Помилка логіну:", error);
+    message.textContent = "Не вдалося виконати вхід";
+  }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   refreshExamStatus();
