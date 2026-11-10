@@ -230,7 +230,7 @@ function formatScoreFraction(scoreValue, maxValue) {
 
 function createDetailsCellButton(index) {
   const button = document.createElement("button");
-  button.textContent = "Детальніше";
+  button.textContent = "Деталі";
   button.dataset.index = String(index);
   button.className = "details-btn";
   return button;
@@ -246,7 +246,7 @@ function createDetailsRow(report, index) {
   const cell = document.createElement("td");
   cell.colSpan = 16;
 
-  cell.innerHTML = `<div class="hint">Натисніть "Детальніше", щоб завантажити звіт по відповідях.</div>`;
+  cell.innerHTML = `<div class="hint">Натисніть "Деталі", щоб завантажити звіт по відповідях.</div>`;
 
   detailsRow.appendChild(cell);
   return detailsRow;
@@ -766,7 +766,7 @@ function appendResultRows(results, offset) {
         <div class="row-actions">
           <button type="button" class="details-btn" data-index="${index}" data-session-id="${escapeCell(
             String(report.sessionId || "")
-          )}">Детальніше</button>
+          )}">Деталі</button>
           <button type="button" class="move-btn" data-move-session-id="${escapeCell(
             String(report.sessionId || "")
           )}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button>
@@ -1593,7 +1593,7 @@ resultsBody?.addEventListener("click", async (e) => {
     if (!details) return;
     const isHidden = details.style.display === "none";
     details.style.display = isHidden ? "table-row" : "none";
-    detailsBtn.textContent = isHidden ? "Сховати" : "Детальніше";
+    detailsBtn.textContent = isHidden ? "Сховати" : "Деталі";
     const sid = String(detailsBtn.dataset.sessionId || "").trim();
     if (isHidden) expandedDetailsSessionIds.add(sid);
     else expandedDetailsSessionIds.delete(sid);

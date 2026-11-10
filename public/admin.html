@@ -2123,6 +2123,44 @@
       /* таблиця учнів: горизонтальна прокрутка зберігається, але з компактнішими кнопками */
       #studentsBody .move-btn span { display: none; }
     }
+
+    /* ===== Таблиця результатів: повністю в ширину екрана (без горизонтальної прокрутки) ===== */
+    .content { max-width: 1700px; }
+    @media (min-width: 1101px) {
+      #resultsTable { table-layout: auto; width: 100%; font-size: 0.8rem; }
+      #resultsTable th,
+      #resultsTable td { padding: 8px 6px; }
+      #resultsTable th {
+        white-space: normal;
+        font-size: 0.62rem;
+        line-height: 1.2;
+        letter-spacing: 0.02em;
+        vertical-align: bottom;
+      }
+      #resultsTable th.sortable { white-space: normal; }
+      #resultsTable th.sortable::after { margin-left: 3px; }
+      #resultsTable .col-check { width: 28px; padding-left: 8px !important; }
+      #resultsTable .person { min-width: 0; gap: 7px; }
+      #resultsTable .avatar { width: 26px; height: 26px; font-size: 0.66rem; }
+      #resultsTable .person-text strong { font-size: 0.82rem; overflow-wrap: anywhere; }
+      #resultsTable .chip { font-size: 0.64rem; padding: 0 6px; }
+      #resultsTable td[data-label="Логін"] { overflow-wrap: anywhere; font-size: 0.74rem; }
+      #resultsTable td[data-label="Завершено"] { font-size: 0.74rem; }
+      #resultsTable .pill { padding: 2px 6px; font-size: 0.72rem; }
+      #resultsTable .pill-strong { font-size: 0.78rem; padding: 3px 8px; }
+      #resultsTable .score-cell { white-space: normal; }
+      #resultsTable .status-ok,
+      #resultsTable .status-bad,
+      #resultsTable [class^="status-"],
+      #resultsTable [class*=" status-"] { white-space: normal; font-size: 0.7rem; padding: 2px 6px; }
+      #resultsTable td:last-child { min-width: 0; width: 1%; }
+      #resultsTable .row-actions { flex-wrap: nowrap; gap: 4px; }
+      #resultsTable .row-actions button { height: 28px; padding: 0 8px; font-size: 0.72rem; }
+      #resultsTable .row-actions .move-btn span,
+      #resultsTable .row-actions .delete-btn span { display: none; }
+      #resultsTable .row-actions .move-btn,
+      #resultsTable .row-actions .delete-btn { padding: 0 7px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2642,6 +2680,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260929-cache"></script>
+  <script defer src="/admin.js?v=20260930-fit"></script>
 </body>
 </html>
