@@ -516,7 +516,7 @@ async function loadUsersMap(sessions) {
 }
 
 function escapeRegex(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\]/g, "\$&");
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Умова пошуку по користувачу: ім'я, прізвище, логін, клас (підрядок, без регістру). */
