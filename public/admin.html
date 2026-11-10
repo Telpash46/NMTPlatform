@@ -2387,6 +2387,22 @@
       .matrix-table { min-width: 0; table-layout: auto; }
       .mx-subj-name { font-size: 0.78rem; }
     }
+
+    /* кнопки оцінки в вікні питання */
+    .qd-grade { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+    .qd-grade-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    .grade-act {
+      flex: 1 1 150px; height: 42px; border-radius: 12px; border: 1px solid transparent;
+      font: inherit; font-size: 0.9rem; font-weight: 800; cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .grade-act:hover { box-shadow: var(--shadow-sm); filter: brightness(0.97); }
+    .grade-act:active { transform: scale(0.97); }
+    .grade-act:disabled { opacity: 0.5; cursor: wait; }
+    .grade-act-ok { color: #fff; background: var(--success); }
+    .grade-act-bad { color: #fff; background: var(--danger); }
+    .grade-act-clear { color: var(--text); background: var(--surface); border-color: var(--border-strong); }
+    .qd-grade-note { min-height: 1.1em; font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2906,6 +2922,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261006-onecol"></script>
+  <script defer src="/admin.js?v=20261007-grade"></script>
 </body>
 </html>

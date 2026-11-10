@@ -2030,6 +2030,8 @@ function openQuestionDialog(qid) {
     questionDialog.className = "admin-dialog question-dialog";
     document.body.appendChild(questionDialog);
     questionDialog.addEventListener("click", (e) => {
+      const g = e.target.closest("[data-grade]");
+      if (g) return gradeFromQuestionDialog(g);
       if (e.target.closest("[data-act='qclose']") || e.target === questionDialog) questionDialog.close();
     });
   }
@@ -2063,9 +2065,46 @@ function openQuestionDialog(qid) {
         <div class="qd-block"><div class="qd-label">Правильна відповідь</div><div class="qd-ans ok">${escapeCell(String(a.correctAnswer ?? "—"))}</div></div>
       </div>
       ${pairs}
+      <div class="qd-grade">
+        <div class="qd-label">Оцінка питання</div>
+        <div class="qd-grade-btns">
+          <button type="button" class="grade-act grade-act-ok" data-grade="correct" data-qid="${escapeCell(String(a.questionId))}">✓ Зарахувати</button>
+          <button type="button" class="grade-act grade-act-bad" data-grade="incorrect" data-qid="${escapeCell(String(a.questionId))}">✕ Відняти</button>
+          <button type="button" class="grade-act grade-act-clear" data-grade="clear" data-qid="${escapeCell(String(a.questionId))}">⟲ Обнулити відповідь</button>
+        </div>
+        <div class="qd-grade-note" id="qdGradeNote"></div>
+      </div>
       <div class="dialog-actions"><button type="button" class="btn-admin secondary" data-act="qclose">Закрити</button></div>
     </div>`;
-  questionDialog.showModal();
+  if (!questionDialog.open) questionDialog.showModal();
+}
+
+/** Зарахувати / відняти / обнулити відповідь на питання прямо з вікна питання. */
+async function gradeFromQuestionDialog(btn) {
+  const mark = btn.dataset.grade;
+  const qid = btn.dataset.qid;
+  const sid = studentDialogSid;
+  if (!sid || !qid) return;
+  const labels = { correct: "зараховано", incorrect: "відніто бали", clear: "відповідь обнулено" };
+  if (mark === "clear" && !window.confirm("Обнулити відповідь учня на це питання? Воно вважатиметься без відповіді.")) return;
+  const note = document.getElementById("qdGradeNote");
+  const buttons = questionDialog.querySelectorAll("[data-grade]");
+  buttons.forEach((b) => (b.disabled = true));
+  if (note) note.textContent = "Збереження…";
+  try {
+    const answers = await gradeQuestionForStudent(sid, qid, mark);
+    popupAnswersState.answers = answers;
+    renderPopupAnswers(); // таблиця під вікном оновлюється одразу
+    openQuestionDialog(qid); // перемалювати вікно питання з новим статусом
+    const n2 = document.getElementById("qdGradeNote");
+    if (n2) n2.textContent = `Готово: ${labels[mark] || "оновлено"}.`;
+    loadAdminResults(); // оновити бали у списку; шапка попапа оновиться сама
+  } catch (err) {
+    console.error(err);
+    if (note) note.textContent = "";
+    window.alert(String(err.message || err));
+    buttons.forEach((b) => (b.disabled = false));
+  }
 }
 
 /** Після перезавантаження списку (наприклад, після ручної оцінки) оновлюємо шапку попапа. */

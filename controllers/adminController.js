@@ -899,8 +899,8 @@ exports.postGradeQuestionForSession = async (req, res) => {
     if (!questionId) {
       return res.status(400).json({ success: false, message: "Потрібен questionId" });
     }
-    if (!["auto", "correct", "incorrect"].includes(mark)) {
-      return res.status(400).json({ success: false, message: "mark має бути auto|correct|incorrect" });
+    if (!["auto", "correct", "incorrect", "clear"].includes(mark)) {
+      return res.status(400).json({ success: false, message: "mark має бути auto|correct|incorrect|clear" });
     }
 
     const session = await Session.findById(sessionId);
@@ -923,7 +923,9 @@ exports.postGradeQuestionForSession = async (req, res) => {
     const answersObj = getSessionAnswersObject(session);
     const currentRawAnswer = answersObj[questionId];
     let nextRawValue;
-    if (mark === "incorrect") {
+    if (mark === "clear") {
+      nextRawValue = ""; // відповідь обнулено: питання вважається без відповіді
+    } else if (mark === "incorrect") {
       nextRawValue = buildStoredIncorrectAnswerValue(currentRawAnswer);
     } else {
       const correctValue = getQuestionCorrectValue(question);
