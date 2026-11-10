@@ -756,19 +756,24 @@ function appendResultRows(results, offset) {
       <td data-label="${resultsViewMode === "new" ? "Предмет" : "Предмет за вибором"}">${escapeCell(report.electiveSubject || "—")}</td>
       <td data-label="Укр. мова" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(ukrScore, ukrMaxScore)}</td>
       <td data-label="Математика" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(mathSubjectScore, mathMaxScore)}</td>
-      <td data-label="Історія" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(formatScoreFraction(historySubjectScore, historyMaxScore))}</td>
+      <td data-label="Історія" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(historySubjectScore, historyMaxScore)}</td>
       <td data-label="${resultsViewMode === "new" ? "За вибором" : "За вибором (бали)"}" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(electiveScore, electiveMaxScore)}</td>
       <td data-label="Усього" class="${resultsViewMode === "new" ? "score-cell" : ""}">${scorePill(total, totalMaxScore, true)}</td>
       <td data-label="Ручна перевірка" class="${resultsViewMode === "new" ? "score-cell" : ""}">${escapeCell(reviewText)}<br/>${reviewBadge}</td>
       <td data-label="Завершено">${formatDate(report.finishedAt)}</td>
       <td data-label="Статус">${sessionStatusBadge(report.status || "—")}</td>
       <td data-label="Дії">
-        <button type="button" class="details-btn" data-index="${index}" data-session-id="${escapeCell(
-          String(report.sessionId || "")
-        )}">Детальніше</button>
-        <button type="button" class="delete-btn" data-delete-session-id="${escapeCell(
-          String(report.sessionId || "")
-        )}">Видалити</button>
+        <div class="row-actions">
+          <button type="button" class="details-btn" data-index="${index}" data-session-id="${escapeCell(
+            String(report.sessionId || "")
+          )}">Детальніше</button>
+          <button type="button" class="move-btn" data-move-session-id="${escapeCell(
+            String(report.sessionId || "")
+          )}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button>
+          <button type="button" class="delete-btn" data-delete-session-id="${escapeCell(
+            String(report.sessionId || "")
+          )}" title="Видалити запис" aria-label="Видалити запис">${ICON_TRASH}<span>Видалити</span></button>
+        </div>
       </td>
     `;
 
@@ -801,45 +806,6 @@ function appendResultRows(results, offset) {
     resultsBody.appendChild(detailsRow);
   });
 
-  document.querySelectorAll(".details-btn").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const index = button.dataset.index;
-      const details = document.getElementById(`details-${index}`);
-      if (!details) return;
-
-      const isHidden = details.style.display === "none";
-      details.style.display = isHidden ? "table-row" : "none";
-      button.textContent = isHidden ? "Сховати" : "Детальніше";
-      const sid = String(button.dataset.sessionId || "").trim();
-      if (isHidden) expandedDetailsSessionIds.add(sid);
-      else expandedDetailsSessionIds.delete(sid);
-      if (!isHidden) return;
-
-      const td = details.querySelector("td");
-      if (!td) return;
-      try {
-        td.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
-        const answers = await fetchSessionDetails(sid);
-        renderDetailsContent(td, sid, answers);
-      } catch (err) {
-        console.error(err);
-        td.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
-      }
-    });
-  });
-  document.querySelectorAll(".delete-btn").forEach((button) => {
-    button.addEventListener("click", async () => {
-      try {
-        button.disabled = true;
-        await deleteResultRecord(button.dataset.deleteSessionId);
-      } catch (err) {
-        console.error(err);
-        alert(err.message || "Не вдалося видалити запис.");
-      } finally {
-        button.disabled = false;
-      }
-    });
-  });
 }
 
 const RESULTS_PAGE = 5;
@@ -1184,13 +1150,22 @@ let studentsAutoStop = false; // після помилки автодогруз�
 let studentsSearchTimer = null;
 
 function studentRowHtml(row) {
+  const sid = escapeCell(String(row.id || ""));
   return `<tr>
-      <td>${escapeCell(row.fullName || "—")}</td>
+      <td class="col-check"><input type="checkbox" class="row-check" data-sid="${sid}" ${
+        selectedStudents.has(String(row.id || "")) ? "checked" : ""
+      } aria-label="Вибрати" /></td>
+      <td><div class="person"><span class="avatar" style="--h:${avatarHue(row.fullName)}">${escapeCell(
+        initials(row.fullName)
+      )}</span><span class="person-text"><strong>${escapeCell(row.fullName || "—")}</strong>${periodChipHtml(
+        row.periodId
+      )}</span></div></td>
       <td>${escapeCell(row.className || "—")}</td>
       <td>${escapeCell(row.electiveSubject || "—")}</td>
       <td>${escapeCell(row.login || "—")}</td>
-      <td><strong>${escapeCell(row.password || "—")}</strong></td>
+      <td><code class="pw">${escapeCell(row.password || "—")}</code></td>
       <td>${escapeCell(formatDate(row.createdAt))}</td>
+      <td><div class="row-actions"><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button></div></td>
     </tr>`;
 }
 
@@ -1456,6 +1431,369 @@ function hidePreloader() {
   }, 450);
 }
 
+// ===== Оформлення рядків, вибір і ручний перенос записів =====
+const ICON_MOVE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14"/><path d="M13 6l6 6-6 6"/></svg>`;
+const ICON_TRASH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>`;
+const selectedResults = new Set();
+const selectedStudents = new Set();
+
+function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length || parts[0] === "—") return "?";
+  return (parts[0][0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
+}
+
+function avatarHue(name) {
+  let h = 0;
+  const s = String(name || "");
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 360;
+  return h;
+}
+
+/** Бал як кольорова «пігулка»: зелений ≥ 75 %, жовтий ≥ 50 %, червоний нижче. */
+function scorePill(score, max, strong) {
+  const s = Number(score);
+  const m = Number(max);
+  if (score == null || !(m > 0) || Number.isNaN(s)) return `<span class="pill pill-none">—</span>`;
+  const ratio = s / m;
+  const tier = ratio >= 0.75 ? "good" : ratio >= 0.5 ? "mid" : "low";
+  return `<span class="pill pill-${tier}${strong ? " pill-strong" : ""}">${escapeCell(formatScoreFraction(score, max))}</span>`;
+}
+
+function periodById(id) {
+  return periodsList.find((p) => p.id === String(id || ""));
+}
+
+/** Мітка періоду показується лише у режимі «Усі періоди». */
+function periodChipHtml(periodId) {
+  if (currentPeriodId) return "";
+  const p = periodById(periodId);
+  return p ? `<span class="chip">${escapeCell(p.year)} · ${escapeCell(p.name)}</span>` : "";
+}
+
+// --- Діалог вибору періоду (перенос / видалення) ---
+let pickDialog = null;
+function pickPeriodDialog({ title, text, excludeId, checkboxLabel, confirmLabel }) {
+  return new Promise((resolve) => {
+    if (!pickDialog) {
+      pickDialog = document.createElement("dialog");
+      pickDialog.className = "admin-dialog";
+      document.body.appendChild(pickDialog);
+    }
+    const options = periodsList
+      .filter((p) => p.id !== excludeId)
+      .map((p) => `<option value="${escapeCell(p.id)}">${escapeCell(periodLabel(p))}</option>`)
+      .join("");
+    pickDialog.innerHTML = `
+      <div class="dialog-body">
+        <h3>${escapeCell(title)}</h3>
+        <p class="dialog-text">${escapeCell(text || "")}</p>
+        <label class="dialog-field">Навчальний рік / сесія
+          <select id="pickPeriodSelect">${options}</select>
+        </label>
+        ${checkboxLabel ? `<label class="dialog-check"><input type="checkbox" id="pickPeriodCheck" /> ${escapeCell(checkboxLabel)}</label>` : ""}
+        <div class="dialog-actions">
+          <button type="button" class="btn-admin secondary" data-act="cancel">Скасувати</button>
+          <button type="button" class="btn-admin" data-act="ok">${escapeCell(confirmLabel || "Підтвердити")}</button>
+        </div>
+      </div>`;
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      if (pickDialog.open) pickDialog.close();
+      resolve(val);
+    };
+    pickDialog.querySelector('[data-act="cancel"]').onclick = () => done(null);
+    pickDialog.querySelector('[data-act="ok"]').onclick = () =>
+      done({
+        periodId: pickDialog.querySelector("#pickPeriodSelect").value,
+        checked: !!pickDialog.querySelector("#pickPeriodCheck")?.checked,
+      });
+    pickDialog.onclose = () => done(null);
+    pickDialog.showModal();
+  });
+}
+
+async function moveRecords(type, ids) {
+  if (!ids.length) return;
+  if (periodsList.length < 2) {
+    window.alert("Спочатку створіть ще один навчальний рік або сесію (кнопка «+» угорі).");
+    return;
+  }
+  const res = await pickPeriodDialog({
+    title: ids.length > 1 ? `Перенести записів: ${ids.length}` : "Перенести запис",
+    text: "Оберіть навчальний рік і сесію, куди перенести.",
+    excludeId: currentPeriodId || "",
+    checkboxLabel:
+      type === "results" ? "Перенести разом з обліковим записом учня" : "Перенести разом з усіма результатами учня",
+    confirmLabel: "Перенести",
+  });
+  if (!res) return;
+  try {
+    const r = await fetch("/admin/move", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, ids, periodId: res.periodId, alsoRelated: res.checked }),
+    });
+    const data = await r.json();
+    if (!r.ok || data.success === false) throw new Error(data.message || "Не вдалося перенести");
+    (type === "results" ? selectedResults : selectedStudents).clear();
+    await loadPeriods();
+    reloadForPeriod();
+    refreshBulkBar();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+}
+
+// --- Плаваюча панель дій над вибраними ---
+let bulkBar = null;
+function refreshBulkBar() {
+  if (!bulkBar) {
+    bulkBar = document.createElement("div");
+    bulkBar.className = "bulk-bar hidden";
+    bulkBar.innerHTML = `
+      <span class="bulk-count"></span>
+      <button type="button" class="btn-admin" data-act="move">${ICON_MOVE}<span>Перенести</span></button>
+      <button type="button" class="btn-admin secondary" data-act="clear">Зняти вибір</button>`;
+    document.body.appendChild(bulkBar);
+    bulkBar.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      const ctx = bulkBar.dataset.ctx;
+      const set = ctx === "students" ? selectedStudents : selectedResults;
+      if (act === "move") moveRecords(ctx, [...set]);
+      if (act === "clear") {
+        set.clear();
+        document
+          .querySelectorAll(ctx === "students" ? "#studentsBody .row-check" : "#resultsBody .row-check")
+          .forEach((c) => (c.checked = false));
+        document.querySelectorAll(".row-check-all").forEach((c) => (c.checked = false));
+        const sa = document.getElementById("studentsSelectAll");
+        if (sa) sa.checked = false;
+        refreshBulkBar();
+      }
+    });
+  }
+  const section = typeof sectionFromHash === "function" ? sectionFromHash() : "overview";
+  const ctx = section === "students" ? "students" : section === "results" ? "results" : "";
+  const set = ctx === "students" ? selectedStudents : selectedResults;
+  const show = !!ctx && set.size > 0;
+  bulkBar.classList.toggle("hidden", !show);
+  bulkBar.dataset.ctx = ctx;
+  const cnt = bulkBar.querySelector(".bulk-count");
+  if (cnt) cnt.textContent = `Вибрано: ${set.size}`;
+}
+
+// --- Делегування подій таблиці результатів ---
+resultsBody?.addEventListener("click", async (e) => {
+  const detailsBtn = e.target.closest(".details-btn");
+  if (detailsBtn) {
+    const details = document.getElementById(`details-${detailsBtn.dataset.index}`);
+    if (!details) return;
+    const isHidden = details.style.display === "none";
+    details.style.display = isHidden ? "table-row" : "none";
+    detailsBtn.textContent = isHidden ? "Сховати" : "Детальніше";
+    const sid = String(detailsBtn.dataset.sessionId || "").trim();
+    if (isHidden) expandedDetailsSessionIds.add(sid);
+    else expandedDetailsSessionIds.delete(sid);
+    if (!isHidden) return;
+    const td = details.querySelector("td");
+    if (!td) return;
+    try {
+      td.innerHTML = `<div class="hint">Завантаження деталізації...</div>`;
+      renderDetailsContent(td, sid, await fetchSessionDetails(sid));
+    } catch (err) {
+      console.error(err);
+      td.innerHTML = `<div class="hint">Не вдалося завантажити деталізацію.</div>`;
+    }
+    return;
+  }
+  const delBtn = e.target.closest(".delete-btn");
+  if (delBtn) {
+    try {
+      delBtn.disabled = true;
+      await deleteResultRecord(delBtn.dataset.deleteSessionId);
+      selectedResults.delete(String(delBtn.dataset.deleteSessionId));
+      refreshBulkBar();
+    } catch (err) {
+      console.error(err);
+      alert(err.message || "Не вдалося видалити запис.");
+    } finally {
+      delBtn.disabled = false;
+    }
+    return;
+  }
+  const moveBtn = e.target.closest(".move-btn");
+  if (moveBtn) moveRecords("results", [String(moveBtn.dataset.moveSessionId)]);
+});
+
+resultsBody?.addEventListener("change", (e) => {
+  const c = e.target.closest(".row-check");
+  if (!c) return;
+  if (c.checked) selectedResults.add(c.dataset.sid);
+  else selectedResults.delete(c.dataset.sid);
+  refreshBulkBar();
+});
+
+resultsHead?.addEventListener("change", (e) => {
+  if (!e.target.classList.contains("row-check-all")) return;
+  const on = e.target.checked;
+  resultsBody.querySelectorAll(".row-check").forEach((c) => {
+    c.checked = on;
+    if (on) selectedResults.add(c.dataset.sid);
+    else selectedResults.delete(c.dataset.sid);
+  });
+  refreshBulkBar();
+});
+
+// --- Делегування подій таблиці учнів ---
+studentsBody?.addEventListener("click", (e) => {
+  const mv = e.target.closest(".move-btn");
+  if (mv) moveRecords("students", [String(mv.dataset.moveStudentId)]);
+});
+studentsBody?.addEventListener("change", (e) => {
+  const c = e.target.closest(".row-check");
+  if (!c) return;
+  if (c.checked) selectedStudents.add(c.dataset.sid);
+  else selectedStudents.delete(c.dataset.sid);
+  refreshBulkBar();
+});
+document.getElementById("studentsSelectAll")?.addEventListener("change", (e) => {
+  const on = e.target.checked;
+  studentsBody.querySelectorAll(".row-check").forEach((c) => {
+    c.checked = on;
+    if (on) selectedStudents.add(c.dataset.sid);
+    else selectedStudents.delete(c.dataset.sid);
+  });
+  refreshBulkBar();
+});
+
+// --- Керування навчальними роками та сесіями ---
+let periodsDialog = null;
+function renderPeriodsDialog() {
+  if (!periodsDialog) {
+    periodsDialog = document.createElement("dialog");
+    periodsDialog.className = "admin-dialog wide";
+    document.body.appendChild(periodsDialog);
+    periodsDialog.addEventListener("click", onPeriodsDialogClick);
+  }
+  const rows = periodsList
+    .map(
+      (p) => `<tr data-id="${escapeCell(p.id)}">
+        <td><strong>${escapeCell(p.year)}</strong></td>
+        <td>${escapeCell(p.name)} ${p.isCurrent ? '<span class="chip chip-ok">поточний</span>' : ""}</td>
+        <td class="num">${p.students}</td>
+        <td class="num">${p.results}</td>
+        <td class="actions">
+          <button type="button" class="mini-btn" data-act="rename">Змінити</button>
+          ${p.isCurrent ? "" : '<button type="button" class="mini-btn" data-act="current">Зробити поточним</button>'}
+          <button type="button" class="mini-btn danger" data-act="delete">Видалити</button>
+        </td>
+      </tr>`
+    )
+    .join("");
+  periodsDialog.innerHTML = `
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h3>Навчальні роки та сесії</h3>
+        <button type="button" class="icon-btn" data-act="close" aria-label="Закрити">✕</button>
+      </div>
+      <div class="table-scroll dialog-table">
+        <table>
+          <thead><tr><th>Навчальний рік</th><th>Сесія</th><th>Учнів</th><th>Результатів</th><th>Дії</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="5">Періодів ще немає</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div class="dialog-add">
+        <h4>Додати</h4>
+        <div class="dialog-add-row">
+          <input type="text" id="newPeriodYear" placeholder="Навчальний рік, напр. 2026/2027" />
+          <input type="text" id="newPeriodName" placeholder="Сесія, напр. Основна сесія" />
+          <label class="dialog-check"><input type="checkbox" id="newPeriodCurrent" /> поточний</label>
+          <button type="button" class="btn-admin" data-act="add">Додати</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function periodApi(url, method, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+  return data;
+}
+
+async function onPeriodsDialogClick(e) {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.closest("tr")?.dataset.id;
+  const p = id ? periodById(id) : null;
+  try {
+    if (act === "close") return periodsDialog.close();
+    if (act === "add") {
+      const year = document.getElementById("newPeriodYear").value.trim();
+      const name = document.getElementById("newPeriodName").value.trim();
+      await periodApi("/admin/periods", "POST", {
+        year,
+        name,
+        makeCurrent: document.getElementById("newPeriodCurrent").checked,
+      });
+    } else if (act === "rename" && p) {
+      const year = window.prompt("Навчальний рік:", p.year);
+      if (!year) return;
+      const name = window.prompt("Назва сесії:", p.name);
+      if (!name) return;
+      await periodApi(`/admin/periods/${encodeURIComponent(p.id)}`, "POST", { year, name });
+    } else if (act === "current" && p) {
+      await periodApi(`/admin/periods/${encodeURIComponent(p.id)}/current`, "POST");
+    } else if (act === "delete" && p) {
+      let moveTo = "";
+      if (p.students + p.results > 0) {
+        periodsDialog.close();
+        const pick = await pickPeriodDialog({
+          title: `Видалити «${p.year} · ${p.name}»`,
+          text: `У періоді учнів: ${p.students}, результатів: ${p.results}. Оберіть період, куди їх перенести перед видаленням.`,
+          excludeId: p.id,
+          confirmLabel: "Перенести й видалити",
+        });
+        if (!pick) return openPeriodsManager();
+        moveTo = pick.periodId;
+      } else if (!window.confirm(`Видалити порожній період «${p.year} · ${p.name}»?`)) {
+        return;
+      }
+      await periodApi(
+        `/admin/periods/${encodeURIComponent(p.id)}${moveTo ? "?moveTo=" + encodeURIComponent(moveTo) : ""}`,
+        "DELETE"
+      );
+      if (currentPeriodId === p.id) {
+        currentPeriodId = moveTo || "";
+        try {
+          localStorage.setItem(PERIOD_STORAGE_KEY, currentPeriodId || "all");
+        } catch (_) {}
+      }
+    } else {
+      return;
+    }
+    await loadPeriods();
+    reloadForPeriod();
+    openPeriodsManager();
+  } catch (err) {
+    window.alert(String(err.message || err));
+  }
+}
+
+function openPeriodsManager() {
+  renderPeriodsDialog();
+  if (!periodsDialog.open) periodsDialog.showModal();
+}
+document.getElementById("periodManageBtn")?.addEventListener("click", openPeriodsManager);
+
 // ===== Навчальні роки / сесії =====
 const PERIOD_STORAGE_KEY = "nmt-admin-period";
 let periodsList = [];
@@ -1525,6 +1863,12 @@ function resetDataForPeriod() {
   if (studentsBody) studentsBody.innerHTML = "";
   if (activeSessionsBody) activeSessionsBody.innerHTML = "";
   document.querySelectorAll("[data-stat]").forEach((el) => (el.textContent = "…"));
+  selectedResults.clear();
+  selectedStudents.clear();
+  document.querySelectorAll(".row-check-all").forEach((c) => (c.checked = false));
+  const sa = document.getElementById("studentsSelectAll");
+  if (sa) sa.checked = false;
+  if (typeof refreshBulkBar === "function") refreshBulkBar();
 }
 
 function reloadForPeriod() {
@@ -1965,6 +2309,7 @@ function showSection(sectionName) {
   document.querySelectorAll(".section-page").forEach((s) => {
     s.classList.toggle("active", s.id === "section-" + sectionName);
   });
+  if (typeof refreshBulkBar === "function") setTimeout(refreshBulkBar, 0);
   if (sectionName === "students") setTimeout(() => typeof maybeLoadMoreStudents === "function" && maybeLoadMoreStudents(), 50);
   document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
     const isActive = b.dataset.section === sectionName;

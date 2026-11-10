@@ -1977,6 +1977,152 @@
       background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem;
     }
     #splitStatus { white-space: pre-line; line-height: 1.6; }
+
+    /* ===== Таблиці: нове оформлення, кнопки, адаптивність ===== */
+    .col-check { width: 36px; padding-right: 0 !important; }
+    .col-check input, .row-check, .row-check-all {
+      width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;
+    }
+
+    .person { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+    .avatar {
+      --h: 220;
+      flex: none; width: 34px; height: 34px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 0.78rem; font-weight: 800; letter-spacing: 0.02em;
+      color: hsl(var(--h) 55% 28%);
+      background: hsl(var(--h) 80% 90%);
+      border: 1px solid hsl(var(--h) 60% 80%);
+    }
+    .dark .avatar { color: hsl(var(--h) 85% 82%); background: hsl(var(--h) 40% 22%); border-color: hsl(var(--h) 35% 32%); }
+    .person-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .person-text strong { font-weight: 700; line-height: 1.2; }
+
+    .chip {
+      display: inline-block; align-self: flex-start;
+      padding: 1px 8px; border-radius: 999px;
+      font-size: 0.7rem; font-weight: 700; line-height: 1.5;
+      color: var(--primary); background: var(--primary-soft);
+    }
+    .chip-ok { color: var(--success); background: var(--success-soft); margin-left: 6px; }
+
+    .pill {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 0.8rem; font-weight: 700; white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill-good { color: var(--success); background: var(--success-soft); }
+    .pill-mid  { color: var(--warning); background: var(--warning-soft); }
+    .pill-low  { color: var(--danger);  background: var(--danger-soft); }
+    .pill-none { color: var(--text-muted); background: var(--surface-3); }
+    .pill-strong { font-size: 0.9rem; padding: 4px 12px; box-shadow: inset 0 0 0 1px currentColor; }
+
+    code.pw {
+      padding: 2px 8px; border-radius: 8px; background: var(--surface-3);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem;
+    }
+
+    .row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .row-actions button { margin: 0 !important; }
+    .details-btn, .move-btn, .delete-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 32px; padding: 0 12px; border-radius: 10px;
+      font: inherit; font-size: 0.8rem; font-weight: 700; line-height: 1;
+      cursor: pointer; white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+    }
+    .details-btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+    .details-btn:hover { background: var(--surface-3); }
+    .move-btn { border: 1px solid transparent; background: var(--primary-soft); color: var(--primary); }
+    .move-btn:hover { box-shadow: 0 0 0 2px var(--primary-soft), var(--shadow-sm); }
+    .delete-btn { border: 1px solid transparent; background: var(--danger-soft); color: var(--danger); margin-left: 0; }
+    .delete-btn:hover { box-shadow: 0 0 0 2px var(--danger-soft); filter: none; }
+    .details-btn:active, .move-btn:active, .delete-btn:active { transform: scale(0.96); }
+    .move-btn svg, .delete-btn svg, .bulk-bar svg {
+      width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .delete-btn:disabled { opacity: 0.5; cursor: wait; }
+
+    .table-scroll tbody tr.row-annulled td { opacity: 0.85; }
+    .table-scroll tbody tr:has(.row-check:checked) td { background: var(--primary-soft) !important; }
+    .score-cell { white-space: nowrap; }
+
+    /* плаваюча панель над вибраними */
+    .bulk-bar {
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+      z-index: 80; display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px; border-radius: 16px;
+      background: var(--surface); border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.45);
+      animation: bulk-in 0.18s ease-out;
+    }
+    .bulk-bar.hidden { display: none; }
+    .bulk-bar .btn-admin { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; }
+    .bulk-count { font-weight: 800; padding: 0 6px; white-space: nowrap; }
+    @keyframes bulk-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+    /* діалоги */
+    dialog.admin-dialog {
+      border: 1px solid var(--border-strong); border-radius: 18px; padding: 0;
+      background: var(--surface); color: var(--text);
+      width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
+      box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.55);
+    }
+    dialog.admin-dialog.wide { width: min(860px, calc(100vw - 32px)); }
+    dialog.admin-dialog::backdrop { background: rgba(8, 12, 28, 0.55); backdrop-filter: blur(2px); }
+    .dialog-body { padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .dialog-body h3 { margin: 0; font-size: 1.1rem; }
+    .dialog-body h4 { margin: 0 0 8px; font-size: 0.95rem; }
+    .dialog-text { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
+    .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .dialog-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+    .dialog-field select, .dialog-add-row input[type="text"] {
+      height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem;
+    }
+    .dialog-check { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; }
+    .dialog-check input { width: 17px; height: 17px; accent-color: var(--primary); }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+    .dialog-table { max-height: 46vh; }
+    .dialog-table td.num, .dialog-table th:nth-child(3), .dialog-table th:nth-child(4) { text-align: right; }
+    .dialog-table td.actions { white-space: nowrap; text-align: right; }
+    .dialog-add-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .dialog-add-row input[type="text"] { flex: 1 1 200px; }
+    .mini-btn {
+      height: 30px; padding: 0 10px; margin-left: 4px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+    }
+    .mini-btn:hover { background: var(--surface-3); }
+    .mini-btn.danger { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+
+    /* адаптивність: на вузьких екранах рядок результатів — картка */
+    @media (max-width: 1100px) {
+      #resultsTable tr:not(.details-row) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 10px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+        background: var(--surface); box-shadow: var(--shadow-sm);
+      }
+      #resultsTable tr:not(.details-row) td { padding: 9px 12px; }
+      #resultsTable tr:not(.details-row) td.col-check { grid-column: 1 / -1; padding: 8px 12px 0; border-bottom: none; width: auto; }
+      #resultsTable tr:not(.details-row) td.col-check::before { display: none; }
+      #resultsTable tr:not(.details-row) td[data-label="ПІБ"],
+      #resultsTable tr:not(.details-row) td[data-label="Дії"] { grid-column: 1 / -1; }
+      #resultsTable tr:not(.details-row) td[data-label="ПІБ"]::before { display: none; }
+      #resultsTable tr:not(.details-row) td[data-label="Дії"] .row-actions button { flex: 1 1 auto; justify-content: center; }
+      .table-scroll { max-height: none; border: none; background: transparent; }
+    }
+    @media (max-width: 560px) {
+      #resultsTable tr:not(.details-row) { grid-template-columns: 1fr 1fr; }
+      .bulk-bar { left: 12px; right: 12px; transform: none; justify-content: space-between; flex-wrap: wrap; }
+      .period-switch { flex-wrap: wrap; }
+      .period-switch select { max-width: 100%; flex: 1 1 100%; }
+    }
+    @media (max-width: 1100px) {
+      /* таблиця учнів: горизонтальна прокрутка зберігається, але з компактнішими кнопками */
+      #studentsBody .move-btn span { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2077,7 +2223,8 @@
       <div class="period-switch" title="Навчальний рік та сесія: від цього залежать учні та результати">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <select id="periodSelect" aria-label="Навчальний рік і сесія"></select>
-        <button type="button" class="icon-btn" id="periodAddBtn" title="Додати навчальний рік / сесію" aria-label="Додати період">+</button>
+        <button type="button" class="icon-btn" id="periodAddBtn" title="Швидко додати навчальний рік / сесію" aria-label="Додати період">+</button>
+        <button type="button" class="btn-admin secondary" id="periodManageBtn" title="Керувати навчальними роками та сесіями">Керування</button>
         <button type="button" class="btn-admin secondary hidden" id="periodCurrentBtn">Зробити поточним</button>
       </div>
       <div class="topbar-meta">
@@ -2303,12 +2450,14 @@
             <table>
               <thead>
                 <tr>
+                  <th class="col-check"><input type="checkbox" id="studentsSelectAll" aria-label="Вибрати всі" /></th>
                   <th>ПІБ</th>
                   <th>Клас</th>
                   <th>Предмет за вибором</th>
                   <th>Логін</th>
                   <th>Пароль</th>
                   <th>Створено</th>
+                  <th>Дії</th>
                 </tr>
               </thead>
               <tbody id="studentsBody"></tbody>
@@ -2492,6 +2641,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260927-split"></script>
+  <script defer src="/admin.js?v=20260928-manage"></script>
 </body>
 </html>
