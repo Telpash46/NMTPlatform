@@ -6,14 +6,21 @@
  */
 const AdminStats = require("../models/AdminStats");
 
+/** Підвищує ревізію даних. Повертає проміс — save()/update чекають запису ревізії. */
 function bumpRev() {
-  // fire-and-forget: помилка статистики не має ламати основну операцію
-  AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true })
-    .then(() => refreshStats().catch(() => {}))
-    .catch((e) => console.error("[adminStats] bump failed:", e.message));
+  const p = AdminStats.updateOne({ _id: "singleton" }, { $inc: { rev: 1 } }, { upsert: true }).then(() => {
+    refreshStats().catch(() => {}); // лічильники перераховуємо у фоні
+  });
+  return p.catch((e) => console.error("[adminStats] bump failed:", e.message));
 }
 
-const RELEVANT = ["status", "annulled", "adminReport", "subjectResults", "isActive", "role", "isFinished"];
+const RELEVANT = [
+  // сесії
+  "status", "annulled", "adminReport", "subjectResults", "isActive", "role", "isFinished",
+  "scores", "maxScores", "scoringBreakdown", "manualReview", "variant", "finishedAt",
+  // користувачі (відображаються в рядках результатів / списку учнів)
+  "name", "surname", "class", "login", "electiveSubject", "password",
+];
 
 /** Mongoose plugin: позначає статистику застарілою лише після релевантних змін. */
 function statsInvalidationPlugin(schema) {
@@ -22,7 +29,7 @@ function statsInvalidationPlugin(schema) {
     this.$locals.statsDirty = this.isNew || RELEVANT.some((p) => this.isModified(p));
   });
   schema.post("save", function () {
-    if (this.$locals.statsDirty) bumpRev();
+    if (this.$locals.statsDirty) return bumpRev();
   });
   schema.post("deleteOne", { document: true, query: false }, bumpRev);
 
@@ -32,10 +39,10 @@ function statsInvalidationPlugin(schema) {
       if (h === "replaceOne" || h === "findOneAndReplace") { this.__statsDirty = true; return; }
       let upd = "";
       try { upd = JSON.stringify(this.getUpdate() || {}); } catch (_) { upd = "status"; }
-      this.__statsDirty = RELEVANT.some((p) => upd.includes('"' + p + '"'));
+      this.__statsDirty = RELEVANT.some((p) => upd.includes('"' + p));
     });
     schema.post(h, function () {
-      if (this.__statsDirty) bumpRev();
+      if (this.__statsDirty) return bumpRev();
     });
   });
   // видалення / масові вставки завжди змінюють лічильники
@@ -101,3 +108,64 @@ async function getStats() {
 }
 
 module.exports = { statsInvalidationPlugin, refreshStats, getStats, computeStats };
+
+// ===== Кеш відповідей за ревізією даних =====
+const crypto = require("crypto");
+const AdminCache = require("../models/AdminCache");
+
+async function getRev() {
+  const doc = await AdminStats.findById("singleton").select("rev").lean();
+  return doc && doc.rev ? doc.rev : 0;
+}
+
+/**
+ * Віддає відповідь з кешу в БД, якщо дані не змінювались (ревізія та сама);
+ * інакше рахує handler, зберігає і віддає. Додатково працює 304 за ETag (браузер не качає повторно).
+ * Кеш приватний (`private`): не потрапляє в спільний CDN, бо в даних є облікові дані учнів.
+ */
+async function serveCached(req, res, handler, prefix) {
+  try {
+    return await serveCachedInner(req, res, handler, prefix);
+  } catch (e) {
+    console.error("[serveCached]", prefix, e);
+    if (!res.headersSent) res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+}
+
+async function serveCachedInner(req, res, handler, prefix) {
+  const rev = await getRev();
+  const keyHash = crypto.createHash("sha1").update(JSON.stringify(req.query || {})).digest("hex").slice(0, 24);
+  const etag = `"${prefix}-${rev}-${keyHash}"`;
+  res.set("Cache-Control", "private, no-cache"); // браузер завжди питає сервер, але отримує 304 без тіла
+  res.set("ETag", etag);
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+
+  const id = `${prefix}:${keyHash}`;
+  try {
+    const hit = await AdminCache.findById(id).lean();
+    if (hit && hit.rev === rev && hit.payload) return res.json(hit.payload);
+  } catch (e) {
+    console.error("[adminCache] read failed:", e.message);
+  }
+
+  let status = 200;
+  let payload = null;
+  const proxy = {
+    status(c) { status = c; return this; },
+    json(b) { payload = b; return this; },
+    set() { return this; },
+  };
+  await handler(req, proxy);
+  if (status === 200 && payload && payload.success) {
+    // зберігаємо під ревізією, зчитаною ДО обчислення: якщо дані змінились під час розрахунку — наступний запит перерахує
+    await AdminCache.updateOne({ _id: id }, { $set: { rev, payload, at: new Date() } }, { upsert: true }).catch((e) =>
+      console.error("[adminCache] write failed:", e.message)
+    );
+  } else {
+    res.removeHeader("ETag");
+  }
+  return res.status(status).json(payload);
+}
+
+module.exports.getRev = getRev;
+module.exports.serveCached = serveCached;

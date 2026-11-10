@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { serveCached } = require("../helpers/adminStats");
 
 const {
   startSession,
@@ -49,7 +50,7 @@ router.post("/start-block2", startBlock2);
 router.post("/report-fullscreen-exit", reportFullscreenExit);
 router.post("/update-elective-subject", updateUserElectiveSubject);
 router.get("/admin/stats", getAdminStats);
-router.get("/admin/results", getAdminResults);
+router.get("/admin/results", (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/active-sessions", getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", adminFinishActiveSession);
 router.get("/admin/results/:sessionId/details", getAdminResultDetails);
@@ -60,7 +61,7 @@ router.delete("/admin/results/:sessionId", deleteAdminResult);
 router.post("/admin/results/mark-question-correct", postMarkQuestionCorrectForAll);
 router.post("/admin/results/recalculate-finished", postRecalculateFinishedResults);
 router.post("/admin/students/import", postImportStudents);
-router.get("/admin/students", getAdminStudents);
+router.get("/admin/students", (req, res) => serveCached(req, res, getAdminStudents, "students"));
 router.get("/admin/export/results.xlsx", exportResultsXlsx);
 router.get("/admin/export/answers.xlsx", exportAnswersXlsx);
 router.get("/admin/exam-settings", getExamSettings);
