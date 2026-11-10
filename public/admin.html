@@ -2549,6 +2549,7 @@
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
   </style>
+  <link rel="stylesheet" href="/css/test-builder.css?v=20261110-builder" />
 </head>
 <body>
   <div id="page-loader" role="status" aria-label="Завантаження">
@@ -2585,6 +2586,13 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </span>
         <span class="nav-label">Доступ учнів</span>
+      </button>
+
+      <button type="button" class="sidebar-nav-btn" data-section="test-builder" title="Створення тестів">
+        <span class="nav-ic">
+          <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+        </span>
+        <span class="nav-label">Створення тестів</span>
       </button>
 
       <button type="button" class="sidebar-nav-btn" data-section="sessions" title="Активні сесії">
@@ -2763,14 +2771,56 @@
             <p class="card-desc">
               Усі учні входять і починають тест саме в цьому варіанті — на сторінці входу вони його не обирають.
               Зміна діє на нові сесії; уже розпочаті лишаються у своєму варіанті.
+              Власні варіанти створюються в розділі «Створення тестів».
             </p>
-            <div class="btn-row" role="group" aria-label="Варіант для учнів">
+            <div class="btn-row" id="studentVariantBtns" role="group" aria-label="Варіант для учнів">
               <button type="button" class="btn-admin secondary" data-student-variant="1" aria-pressed="false">Варіант 1</button>
               <button type="button" class="btn-admin secondary" data-student-variant="2" aria-pressed="false">Варіант 2</button>
             </div>
             <p id="studentVariantStatus" class="card-desc" role="status"></p>
           </div>
         </div>
+      </section>
+
+      <!-- Створення тестів -->
+      <section id="section-test-builder" class="section-page">
+        <div class="card">
+          <div class="tb-head-row">
+            <div class="card-head" style="margin-bottom: 0;">
+              <div class="card-ic">
+                <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              </div>
+              <div>
+                <h3 class="card-title">Варіанти тестів</h3>
+                <p class="card-desc">
+                  Створюйте власні варіанти й наповнюйте їх питаннями вручну. Готовий варіант можна призначити учням
+                  тут або в розділі «Доступ учнів».
+                </p>
+              </div>
+            </div>
+            <button type="button" id="tbNewVariant" class="btn-admin">+ Новий варіант</button>
+          </div>
+          <div id="tbVariants" class="tb-grid"><div class="tb-empty">Завантаження…</div></div>
+        </div>
+
+        <div class="card" id="tbPanel" hidden>
+          <div class="tb-head-row">
+            <div>
+              <h3 class="card-title" id="tbPanelTitle"></h3>
+              <p class="card-desc" id="tbPanelDesc"></p>
+            </div>
+            <div class="btn-row" style="margin-top: 0;">
+              <button type="button" id="tbAddQuestion" class="btn-admin success" hidden>+ Додати питання</button>
+              <button type="button" id="tbClosePanel" class="btn-admin secondary">Закрити</button>
+            </div>
+          </div>
+          <div id="tbSubjects" class="tb-subjects"></div>
+          <p id="tbPanelNote" class="tb-note" hidden></p>
+          <div id="tbQuestions" class="tb-qlist"></div>
+        </div>
+
+        <div id="tbVariantOverlay" class="tb-overlay"></div>
+        <div id="tbEditorOverlay" class="tb-overlay"></div>
       </section>
 
       <!-- Активні сесії -->
@@ -3131,6 +3181,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261110-variant"></script>
+  <script defer src="/admin.js?v=20261110-builder"></script>
+  <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

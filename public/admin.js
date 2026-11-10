@@ -1435,42 +1435,84 @@ async function loadExamGate() {
 }
 
 /* --- Варіант, у який входять учні (обирає лише адміністратор) --- */
-const studentVariantBtns = Array.from(document.querySelectorAll("[data-student-variant]"));
+const studentVariantBox = document.getElementById("studentVariantBtns");
 const studentVariantStatus = document.getElementById("studentVariantStatus");
+const STUDENT_VARIANT_REQUIRED = ["ukr_language", "math", "history"];
+/** 1 і 2 — вбудовані бланки; решту додає розділ «Створення тестів». */
+let studentVariantOptions = [
+  { number: 1, title: "", builtin: true },
+  { number: 2, title: "", builtin: true },
+];
+let currentStudentVariant = 1;
 
-function renderStudentVariant(variant) {
-  const v = Number(variant) === 2 ? 2 : 1;
-  studentVariantBtns.forEach((btn) => {
-    const on = Number(btn.dataset.studentVariant) === v;
-    btn.classList.toggle("active", on);
-    btn.classList.toggle("secondary", !on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-    btn.disabled = false;
-  });
-  if (studentVariantStatus) studentVariantStatus.textContent = `Зараз учні входять у варіант ${v}.`;
+function studentVariantReady(v) {
+  return v.builtin || STUDENT_VARIANT_REQUIRED.every((s) => v.counts && v.counts[s] > 0);
 }
 
-studentVariantBtns.forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    if (btn.classList.contains("active")) return;
-    const variant = Number(btn.dataset.studentVariant) === 2 ? 2 : 1;
-    studentVariantBtns.forEach((b) => (b.disabled = true));
-    try {
-      const res = await fetch("/admin/exam-settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variant }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
-      renderStudentVariant(data.studentVariant);
-    } catch (e) {
-      console.error(e);
-      alert(e.message || "Не вдалося змінити варіант");
-      await loadExamGate();
+function renderStudentVariant(variant) {
+  const n = Number(variant);
+  currentStudentVariant = Number.isInteger(n) && n >= 1 ? n : 1;
+  if (!studentVariantBox) return;
+  studentVariantBox.textContent = "";
+  let options = studentVariantOptions;
+  if (!options.some((o) => o.number === currentStudentVariant)) {
+    options = [...options, { number: currentStudentVariant, title: "", builtin: true }];
+  }
+  let currentLabel = "варіант " + currentStudentVariant;
+  options.forEach((o) => {
+    const on = o.number === currentStudentVariant;
+    const ready = studentVariantReady(o);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-admin" + (on ? " active" : " secondary");
+    btn.dataset.studentVariant = String(o.number);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.textContent = "Варіант " + o.number + (o.title && !o.builtin ? " · " + o.title : "");
+    if (!ready && !on) {
+      btn.disabled = true;
+      btn.title = "Варіант не готовий: немає питань з української мови, математики або історії";
     }
+    if (on) currentLabel = "варіант " + o.number + (o.title && !o.builtin ? " («" + o.title + "»)" : "");
+    studentVariantBox.appendChild(btn);
   });
+  if (studentVariantStatus) studentVariantStatus.textContent = `Зараз учні входять у ${currentLabel}.`;
+}
+
+async function loadStudentVariantOptions() {
+  try {
+    const res = await fetch("/admin/test-builder/variants", { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok || !data.success || !Array.isArray(data.variants)) return;
+    studentVariantOptions = data.variants;
+    renderStudentVariant(data.studentVariant);
+  } catch (e) {
+    console.error(e);
+  }
+}
+window.refreshStudentVariantOptions = loadStudentVariantOptions;
+
+studentVariantBox?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-student-variant]");
+  if (!btn || btn.disabled || btn.classList.contains("active")) return;
+  const variant = Number(btn.dataset.studentVariant);
+  studentVariantBox.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  try {
+    const res = await fetch("/admin/exam-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variant }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    renderStudentVariant(data.studentVariant);
+  } catch (err) {
+    console.error(err);
+    alert(err.message || "Не вдалося змінити варіант");
+    renderStudentVariant(currentStudentVariant);
+  }
 });
+
+loadStudentVariantOptions();
 
 examOpenBtn?.addEventListener("click", async () => {
   examOpenBtn.disabled = true;
@@ -3523,6 +3565,7 @@ async function loadOverviewStats() {
 const SECTION_TITLES = {
   overview: "Огляд",
   "exam-gate": "Доступ учнів",
+  "test-builder": "Створення тестів",
   sessions: "Активні сесії",
   import: "Імпорт учнів",
   students: "Учні та акаунти",
@@ -3543,6 +3586,8 @@ function showSection(sectionName) {
   });
   if (typeof refreshBulkBar === "function") setTimeout(refreshBulkBar, 0);
   if (sectionName === "computers" && typeof loadComputers === "function") loadComputers();
+  if (sectionName === "test-builder" && typeof window.tbOnShow === "function") window.tbOnShow();
+  if (sectionName === "exam-gate" && typeof loadStudentVariantOptions === "function") loadStudentVariantOptions();
   if (sectionName === "students") setTimeout(() => typeof maybeLoadMoreStudents === "function" && maybeLoadMoreStudents(), 50);
   document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
     const isActive = b.dataset.section === sectionName;

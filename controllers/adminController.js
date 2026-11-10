@@ -1510,6 +1510,17 @@ exports.postExamSettings = async (req, res) => {
       if (!known) {
         return res.status(400).json({ success: false, message: "Такого варіанта не існує" });
       }
+      if (!isBuiltinVariant(n)) {
+        // без обов'язкових предметів тест не збереться (блок 1 і історія)
+        const have = await require("../models/Question").distinct("subject", { variant: n, isActive: { $ne: false } });
+        const missing = ["ukr_language", "math", "history"].filter((s) => !have.includes(s));
+        if (missing.length) {
+          return res.status(400).json({
+            success: false,
+            message: "Варіант не готовий: немає питань з обов'язкових предметів (" + missing.join(", ") + ")",
+          });
+        }
+      }
     }
     // запит лише з варіантом не повинен закривати тестування
     if (typeof body.open === "boolean" || !hasVariant) {
