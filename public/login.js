@@ -1,20 +1,31 @@
 const loginForm = document.getElementById("loginForm");
 const message = document.getElementById("message");
 
-document.addEventListener("DOMContentLoaded", async () => {
+/* Банер «Тестування закрито»: показуємо лише коли сервер підтвердив, що воно справді закрите. */
+function setExamClosedBanner(closed) {
+  document.getElementById("examClosedBanner")?.classList.toggle("hidden", !closed);
+}
+
+async function refreshExamStatus() {
   try {
-    const r = await fetch("/exam-status");
+    const r = await fetch("/exam-status", { cache: "no-store" });
+    if (!r.ok) return; // помилка сервера — не стверджуємо, що закрито
     const d = await r.json();
-    if (d && d.testingOpen === false) {
-      const banner = document.getElementById("examClosedBanner");
-      if (banner) {
-        banner.textContent = "Тестування зараз закрито";
-        banner.classList.remove("hidden");
-      }
-    }
+    if (d && typeof d.testingOpen === "boolean") setExamClosedBanner(!d.testingOpen);
   } catch (_) {
     /* ігноруємо — форма лишається активною */
   }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  refreshExamStatus();
+  // статус може змінитися, поки сторінка відкрита — перевіряємо періодично й при поверненні на вкладку
+  setInterval(() => {
+    if (!document.hidden) refreshExamStatus();
+  }, 20000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshExamStatus();
+  });
 });
 
 function clearOldTestSession() {
@@ -212,6 +223,9 @@ async function startPcRealtime() {
     const ch = pcPusher.subscribe(cfg.channel);
     ch.bind("pc-block", (e) => {
       if (e && e.number === getComputerNumber()) showPcBlocked(!!e.blocked);
+    });
+    ch.bind("exam-gate", (e) => {
+      if (e && typeof e.testingOpen === "boolean") setExamClosedBanner(!e.testingOpen);
     });
     ch.bind("pc-reset", (e) => {
       if (e && e.number === getComputerNumber()) {

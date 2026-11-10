@@ -1496,6 +1496,8 @@ exports.postExamSettings = async (req, res) => {
   try {
     const open = !!(req.body && req.body.open);
     await setTestingOpen(open);
+    // сторінка входу миттєво показує/ховає банер «Тестування закрито»
+    require("../helpers/realtime").emitToStudents("exam-gate", { testingOpen: open });
     res.json({ success: true, testingOpen: open });
   } catch (err) {
     console.error("[postExamSettings]", err);

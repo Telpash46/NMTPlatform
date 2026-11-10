@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Вхід | НМТ</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=20261110-gate" />
 </head>
 <body>
   <div class="container">
@@ -16,7 +16,20 @@
       </h1>
     </div>
 
-    <p id="examClosedBanner" class="exam-closed-banner hidden" role="status"></p>
+    <div id="examClosedBanner" class="exam-closed-banner hidden" role="status" aria-live="polite">
+      <div class="exam-closed-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" />
+          <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+          <path d="M12 14.5v2" />
+        </svg>
+      </div>
+      <div class="exam-closed-body">
+        <p class="exam-closed-title">Тестування закрито</p>
+        <p class="exam-closed-text">Вхід для учнів поки недоступний. Зачекайте, доки організатор відкриє тестування.</p>
+        <p class="exam-closed-wait"><span class="exam-closed-dot" aria-hidden="true"></span>Очікуємо відкриття — сторінка оновиться сама</p>
+      </div>
+    </div>
 
     <form id="loginForm">
       <input type="text" id="username" placeholder="Логін" required autocomplete="username" />
@@ -57,6 +70,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261110-device"></script>
+  <script src="/login.js?v=20261110-gate"></script>
 </body>
 </html>
