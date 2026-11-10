@@ -558,11 +558,20 @@ exports.getAdminResults = async (req, res) => {
       .sort({ finishedAt: -1, _id: -1 })
       .allowDiskUse(true);
     if (skip) query = query.skip(skip);
-    if (limit) query = query.limit(limit);
-    const [sessions, total] = await Promise.all([
-      query.lean(),
-      limit ? Session.countDocuments(filter) : Promise.resolve(null),
-    ]);
+    // limit+1 — так дізнаємось, чи є ще записи, без повного countDocuments (він скануює всю колекцію)
+    if (limit) query = query.limit(limit + 1);
+    let sessions = await query.lean();
+    const hasMore = limit ? sessions.length > limit : false;
+    if (hasMore) sessions = sessions.slice(0, limit);
+    // загальна кількість: для списку без пошуку — з кешованих лічильників
+    let total = null;
+    if (!q && limit) {
+      try {
+        total = (await require("../helpers/adminStats").getStats()).results;
+      } catch (_) {
+        total = null;
+      }
+    }
 
     const usersById = await loadUsersMap(sessions);
     const rows = await Promise.all(
@@ -584,7 +593,8 @@ exports.getAdminResults = async (req, res) => {
     res.json({
       success: true,
       results,
-      total: total != null ? total : results.length,
+      hasMore,
+      total: total != null ? total : skip + results.length + (hasMore ? 1 : 0),
     });
   } catch (err) {
     console.error("[getAdminResults]", err);

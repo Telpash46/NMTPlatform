@@ -832,7 +832,7 @@ function renderTable(results) {
 }
 
 const RESULTS_PAGE = 10;
-const RESULTS_BG_CHUNK = 50;
+const RESULTS_BG_CHUNK = 20;
 let resultsTotal = 0;
 let resultsLoadingMore = false;
 let resultsAutoStop = false;
@@ -847,6 +847,13 @@ function updateResultsMoreBtn() {
   btn.classList.toggle("hidden", left <= 0);
   btn.disabled = resultsLoadingMore;
   btn.textContent = resultsLoadingMore ? "Завантаження..." : `Показати ще (${left})`;
+}
+
+/** hasMore від сервера — головний; total може бути приблизним (кеш лічильників / пошук). */
+function normalizeResultsTotal(data, loadedCount) {
+  if (data && data.hasMore === false) return loadedCount;
+  const t = Number(data && data.total) || 0;
+  return Math.max(t, loadedCount + (data && data.hasMore ? 1 : 0));
 }
 
 async function fetchResultsPage(skip, limit) {
@@ -880,7 +887,7 @@ async function loadAdminResults() {
     const data = await fetchResultsPage(0, RESULTS_PAGE);
     if (token !== resultsLoadToken) return;
     allResults = Array.isArray(data.results) ? data.results : [];
-    resultsTotal = Number(data.total) || allResults.length;
+    resultsTotal = normalizeResultsTotal(data, allResults.length);
     resultsAutoStop = false;
     paintResults();
     setTimeout(maybeLoadMoreResults, 150);
@@ -907,12 +914,8 @@ async function loadMoreResults() {
     const data = await fetchResultsPage(allResults.length, RESULTS_BG_CHUNK);
     if (token !== resultsLoadToken) return;
     const rows = Array.isArray(data.results) ? data.results : [];
-    resultsTotal = Number(data.total) || resultsTotal;
-    if (!rows.length) {
-      resultsTotal = allResults.length;
-    } else {
-      allResults = allResults.concat(rows);
-    }
+    if (rows.length) allResults = allResults.concat(rows);
+    resultsTotal = normalizeResultsTotal(data, allResults.length);
     const done = allResults.length >= resultsTotal;
     // не збиваємо адміна, поки відкриті деталі; під час дотягування малюємо не частіше ніж раз на ~1 с
     if (!expandedDetailsSessionIds.size && (done || Date.now() - resultsLastPaint > 1000)) {

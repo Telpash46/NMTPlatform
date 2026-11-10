@@ -68,6 +68,8 @@ const sessionSchema = new mongoose.Schema(
 );
 
 sessionSchema.index({ status: 1, finishedAt: -1 });
+sessionSchema.index({ status: 1, finishedAt: -1, _id: -1 });
+sessionSchema.index({ status: 1, startedAt: -1, _id: -1 });
 sessionSchema.index({ status: 1, startedAt: -1 });
 
 sessionSchema.set("toJSON", {
