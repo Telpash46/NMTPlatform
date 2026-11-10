@@ -1890,6 +1890,41 @@
       .load-progress { flex-direction: column; align-items: stretch; gap: 6px; }
       .load-progress-text { white-space: normal; }
     }
+
+    /* ===== Фільтри та сортування результатів ===== */
+    .filters-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 8px 0 12px;
+    }
+    .filters-row select,
+    .filters-row input {
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.88rem;
+    }
+    .filters-row input { width: 150px; }
+    .filters-row select:focus,
+    .filters-row input:focus { outline: none; box-shadow: var(--focus-ring); border-color: var(--primary); }
+    .filters-hint { font-size: 0.8rem; color: var(--text-muted); margin-left: auto; }
+    th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+    th.sortable:hover { color: var(--primary); }
+    th.sortable::after { content: "↕"; margin-left: 6px; font-size: 0.8em; opacity: 0.35; }
+    th.sortable.sorted { color: var(--primary); }
+    th.sortable.sorted::after { opacity: 1; }
+    th.sortable.sorted[data-dir="asc"]::after { content: "↑"; }
+    th.sortable.sorted[data-dir="desc"]::after { content: "↓"; }
+    @media (max-width: 600px) {
+      .filters-row select, .filters-row input { flex: 1 1 140px; width: auto; }
+      .filters-hint { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2251,9 +2286,33 @@
             <input
               type="text"
               id="resultsSearchInput"
-              placeholder="Пошук: №, логін, ім'я, прізвище"
+              placeholder="Пошук: ПІБ, логін, клас"
               autocomplete="off"
             />
+          </div>
+          <div class="filters-row" id="resultsFilters">
+            <select id="fltStatus" aria-label="Статус">
+              <option value="">Усі статуси</option>
+              <option value="finished">Завершені</option>
+              <option value="annulled">Анульовані</option>
+            </select>
+            <select id="fltVariant" aria-label="Варіант">
+              <option value="">Усі варіанти</option>
+              <option value="1">Варіант 1</option>
+              <option value="2">Варіант 2</option>
+            </select>
+            <select id="fltElective" aria-label="Предмет за вибором">
+              <option value="">Усі предмети за вибором</option>
+              <option value="english">Англійська мова</option>
+              <option value="ukr_literature">Українська література</option>
+              <option value="physics">Фізика</option>
+              <option value="chemistry">Хімія</option>
+              <option value="geography">Географія</option>
+              <option value="biology">Біологія</option>
+            </select>
+            <input type="text" id="fltClass" placeholder="Клас, напр. 11-А" autocomplete="off" aria-label="Клас" />
+            <button type="button" id="fltReset" class="btn-admin secondary">Скинути</button>
+            <span class="filters-hint">Клікніть на назву колонки, щоб відсортувати</span>
           </div>
           <div id="resultsSummary" class="results-summary"></div>
           <div id="resultsProgress" class="load-progress hidden" role="status" aria-live="polite">
@@ -2341,6 +2400,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20260924-fast2"></script>
+  <script defer src="/admin.js?v=20260925-sort"></script>
 </body>
 </html>

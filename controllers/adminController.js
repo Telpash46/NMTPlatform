@@ -555,36 +555,124 @@ exports.getAdminResults = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     const q = String(req.query.q || "").trim().slice(0, 100);
+    const fStatus = String(req.query.status || "");
+    const fVariant = String(req.query.variant || "");
+    const fClass = String(req.query.cls || "").trim().slice(0, 30);
+    const fElective = String(req.query.elective || "").trim().slice(0, 40);
+    const sortKey = String(req.query.sort || "");
+    const sortDir = String(req.query.dir || "") === "asc" ? 1 : -1;
 
-    if (q) {
-      const matched = await User.find(userSearchFilter(q)).select("_id").limit(2000).lean();
-      const ids = matched.map((u) => u._id);
+    const and = [];
+    const idCond = (ids) => {
       const strIds = ids.map(String);
-      const rx = new RegExp(escapeRegex(q), "i");
-      filter.$and = [
-        {
-          $or: [
-            { userId: { $in: ids } },
-            { "adminReport.userId": { $in: [...ids, ...strIds] } },
-            { "adminReport.surname": rx },
-            { "adminReport.name": rx },
-          ],
-        },
-      ];
+      return [{ userId: { $in: ids } }, { "adminReport.userId": { $in: [...ids, ...strIds] } }];
+    };
+
+    // Пошук: кожне слово має збігтися з ПІБ/логіном/класом (слова можна вводити в будь-якому порядку)
+    if (q) {
+      const tokens = q.split(/\s+/).filter(Boolean).slice(0, 5);
+      const matched = await User.find({
+        $and: tokens.map((t) => userSearchFilter(t)),
+      })
+        .select("_id")
+        .limit(2000)
+        .lean();
+      const ids = matched.map((u) => u._id);
+      const nameCond = {
+        $and: tokens.map((t) => {
+          const rx = new RegExp(escapeRegex(t), "i");
+          return { $or: [{ "adminReport.surname": rx }, { "adminReport.name": rx }] };
+        }),
+      };
+      and.push({ $or: [...idCond(ids), nameCond] });
     }
+
+    // Фільтри за колонками
+    if (fStatus === "annulled") and.push({ annulled: true });
+    else if (fStatus === "finished") and.push({ annulled: { $ne: true } });
+    if (fVariant === "1") and.push({ $or: [{ variant: 1 }, { variant: { $exists: false } }, { variant: null }] });
+    else if (fVariant === "2") and.push({ variant: 2 });
+    if (fClass || fElective) {
+      const uf = {};
+      if (fClass) uf.class = new RegExp(escapeRegex(fClass), "i");
+      if (fElective) {
+        const slug = normalizeSubjectSlug(fElective);
+        uf.electiveSubject = { $in: [fElective, slug, subjectSlugToDisplay(slug)].filter(Boolean) };
+      }
+      const matched = await User.find(uf).select("_id").limit(5000).lean();
+      and.push({ $or: idCond(matched.map((u) => u._id)) });
+    }
+    if (and.length) filter.$and = and;
+
+    // Сортування за колонкою (на сервері, бо дані підвантажуються порціями)
+    const SORT_FIELDS = {
+      variant: "variant",
+      ukr: "scores.ukr_language",
+      math: "scores.math",
+      history: "scores.history",
+      total: "scoringBreakdown.totalScore",
+      finished: "finishedAt",
+      status: "annulled",
+    };
+    const USER_SORT = {
+      name: { $toLower: { $concat: [
+        { $ifNull: ["$adminReport.surname", { $ifNull: [{ $arrayElemAt: ["$_u.surname", 0] }, ""] }] }, " ",
+        { $ifNull: ["$adminReport.name", { $ifNull: [{ $arrayElemAt: ["$_u.name", 0] }, ""] }] },
+      ] } },
+      class: { $toLower: { $ifNull: [{ $arrayElemAt: ["$_u.class", 0] }, ""] } },
+      login: { $toLower: { $ifNull: [{ $arrayElemAt: ["$_u.login", 0] }, ""] } },
+      elective: { $toLower: { $ifNull: [{ $arrayElemAt: ["$_u.electiveSubject", 0] }, ""] } },
+    };
+    const customSort = !!(SORT_FIELDS[sortKey] || USER_SORT[sortKey]);
 
     let sessions;
     if (limit) {
-      // Легкий запит: без масивів questions/answers (вони важкі) — рахунки беремо збережені під час завершення/перерахунку
-      sessions = await Session.aggregate([
-        { $match: filter },
-        { $sort: { finishedAt: -1, _id: -1 } },
-        { $skip: skip },
-        // limit+1 — так дізнаємось, чи є ще записи, без повного countDocuments
-        { $limit: limit + 1 },
-        { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } },
-        { $project: { questions: 0, answers: 0, "adminReport.answers": 0, "scoringBreakdown.byQuestion": 0 } },
-      ]).allowDiskUse(true);
+      const heavy = { $project: { questions: 0, answers: 0, "adminReport.answers": 0, "scoringBreakdown.byQuestion": 0 } };
+      const countQ = { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } };
+      let pipeline;
+      if (!customSort) {
+        // стандартний порядок — за індексом (finishedAt), найшвидший
+        pipeline = [
+          { $match: filter },
+          { $sort: { finishedAt: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit + 1 }, // limit+1 — щоб дізнатись, чи є ще записи, без повного countDocuments
+          countQ,
+          heavy,
+        ];
+      } else if (SORT_FIELDS[sortKey]) {
+        pipeline = [
+          { $match: filter },
+          countQ,
+          heavy,
+          { $sort: { [SORT_FIELDS[sortKey]]: sortDir, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit + 1 },
+        ];
+      } else {
+        pipeline = [
+          { $match: filter },
+          countQ,
+          heavy,
+          {
+            $lookup: {
+              from: User.collection.name,
+              localField: "userId",
+              foreignField: "_id",
+              as: "_u",
+              pipeline: [{ $project: { surname: 1, name: 1, class: 1, login: 1, electiveSubject: 1 } }],
+            },
+          },
+          { $addFields: { _sortVal: USER_SORT[sortKey] } },
+          { $sort: { _sortVal: sortDir, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit + 1 },
+          { $project: { _u: 0, _sortVal: 0 } },
+        ];
+      }
+      let agg = Session.aggregate(pipeline).allowDiskUse(true);
+      if (customSort) agg = agg.collation({ locale: "uk", strength: 2 });
+      sessions = await agg;
     } else {
       sessions = await Session.find(filter)
         .select("-adminReport.answers")
@@ -596,7 +684,7 @@ exports.getAdminResults = async (req, res) => {
     if (hasMore) sessions = sessions.slice(0, limit);
     // загальна кількість: для списку без пошуку — з кешованих лічильників
     let total = null;
-    if (!q && limit) {
+    if (!q && !and.length && limit) {
       try {
         total = (await require("../helpers/adminStats").getStats()).results;
       } catch (_) {

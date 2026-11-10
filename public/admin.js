@@ -641,19 +641,19 @@ function renderTable(results) {
         </tr>
         <tr>
           <th>№</th>
-          <th>ПІБ</th>
-          <th>Клас</th>
-          <th>Логін</th>
-          <th>Варіант</th>
-          <th>Предмет за вибором</th>
-          <th>Укр. мова</th>
-          <th>Математика</th>
-          <th>Історія</th>
+          <th data-sort="name">ПІБ</th>
+          <th data-sort="class">Клас</th>
+          <th data-sort="login">Логін</th>
+          <th data-sort="variant">Варіант</th>
+          <th data-sort="elective">Предмет за вибором</th>
+          <th data-sort="ukr">Укр. мова</th>
+          <th data-sort="math">Математика</th>
+          <th data-sort="history">Історія</th>
           <th>За вибором</th>
-          <th>Сумарне</th>
+          <th data-sort="total">Сумарне</th>
           <th>Перевірка</th>
-          <th>Завершено</th>
-          <th>Статус</th>
+          <th data-sort="finished">Завершено</th>
+          <th data-sort="status">Статус</th>
           <th>Дії</th>
         </tr>
       `;
@@ -661,24 +661,25 @@ function renderTable(results) {
       resultsHead.innerHTML = `
         <tr>
           <th>№</th>
-          <th>ПІБ</th>
-          <th>Клас</th>
-          <th>Логін</th>
-          <th>Варіант</th>
-          <th>Предмет за вибором</th>
-          <th>Укр. мова</th>
-          <th>Математика</th>
-          <th>Історія</th>
+          <th data-sort="name">ПІБ</th>
+          <th data-sort="class">Клас</th>
+          <th data-sort="login">Логін</th>
+          <th data-sort="variant">Варіант</th>
+          <th data-sort="elective">Предмет за вибором</th>
+          <th data-sort="ukr">Укр. мова</th>
+          <th data-sort="math">Математика</th>
+          <th data-sort="history">Історія</th>
           <th>За вибором (бали)</th>
-          <th>Усього</th>
+          <th data-sort="total">Усього</th>
           <th>Перевірка</th>
-          <th>Завершено</th>
-          <th>Статус</th>
+          <th data-sort="finished">Завершено</th>
+          <th data-sort="status">Статус</th>
           <th>Дії</th>
         </tr>
       `;
     }
   }
+  markSortedHeader();
   if (!Array.isArray(results) || results.length === 0) {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td colspan="15">Немає результатів для відображення.</td>`;
@@ -883,9 +884,78 @@ function normalizeResultsTotal(data, loadedCount) {
   return Math.max(t, loadedCount + (data && data.hasMore ? 1 : 0));
 }
 
+// ===== Сортування за колонкою та фільтри результатів (на сервері) =====
+const resultsSort = { key: "", dir: "desc" };
+const resultsFilters = { status: "", variant: "", cls: "", elective: "" };
+
+function resultsExtraParams() {
+  const p = new URLSearchParams();
+  if (resultsSort.key) {
+    p.set("sort", resultsSort.key);
+    p.set("dir", resultsSort.dir);
+  }
+  Object.keys(resultsFilters).forEach((k) => {
+    if (resultsFilters[k]) p.set(k, resultsFilters[k]);
+  });
+  const s = p.toString();
+  return s ? "&" + s : "";
+}
+
+function markSortedHeader() {
+  if (!resultsHead) return;
+  resultsHead.querySelectorAll("th[data-sort]").forEach((th) => {
+    const active = th.dataset.sort === resultsSort.key;
+    th.classList.add("sortable");
+    th.classList.toggle("sorted", active);
+    th.setAttribute("aria-sort", active ? (resultsSort.dir === "asc" ? "ascending" : "descending") : "none");
+    th.dataset.dir = active ? resultsSort.dir : "";
+  });
+}
+
+// Клік по назві колонки: спадання → зростання → стандартний порядок
+resultsHead?.addEventListener("click", (e) => {
+  const th = e.target.closest("th[data-sort]");
+  if (!th) return;
+  const key = th.dataset.sort;
+  if (resultsSort.key !== key) {
+    resultsSort.key = key;
+    resultsSort.dir = key === "name" || key === "class" || key === "login" || key === "elective" ? "asc" : "desc";
+  } else if (resultsSort.dir === (key === "name" || key === "class" || key === "login" || key === "elective" ? "asc" : "desc")) {
+    resultsSort.dir = resultsSort.dir === "asc" ? "desc" : "asc";
+  } else {
+    resultsSort.key = "";
+  }
+  loadAdminResults();
+});
+
+let resultsFilterTimer = null;
+function bindResultsFilter(id, key, delay) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => {
+    resultsFilters[key] = String(el.value || "").trim();
+    clearTimeout(resultsFilterTimer);
+    resultsFilterTimer = setTimeout(loadAdminResults, delay);
+  });
+}
+bindResultsFilter("fltStatus", "status", 0);
+bindResultsFilter("fltVariant", "variant", 0);
+bindResultsFilter("fltElective", "elective", 0);
+bindResultsFilter("fltClass", "cls", 350);
+
+document.getElementById("fltReset")?.addEventListener("click", () => {
+  Object.keys(resultsFilters).forEach((k) => (resultsFilters[k] = ""));
+  resultsSort.key = "";
+  ["fltStatus", "fltVariant", "fltElective", "fltClass"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  loadAdminResults();
+});
+
 async function fetchResultsPage(skip, limit) {
   const q = encodeURIComponent(String(resultsSearchQuery || "").trim());
-  const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}&q=${q}`);
+  const response = await fetch(`/admin/results?limit=${limit}&skip=${skip}&q=${q}${resultsExtraParams()}`);
   const data = await response.json();
   if (!response.ok || data.success === false) {
     throw new Error(data.message || "Не вдалося отримати результати");
