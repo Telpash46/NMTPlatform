@@ -1949,7 +1949,7 @@ function answerMark(status) {
 function renderPopupAnswers() {
   const box = document.getElementById("stuAnswers");
   if (!box) return;
-  const { answers, subject, onlyWrong } = popupAnswersState;
+  const { answers, onlyWrong } = popupAnswersState;
   if (!answers.length) {
     box.innerHTML = `<div class="hint">Немає деталізації відповідей.</div>`;
     return;
@@ -1957,31 +1957,40 @@ function renderPopupAnswers() {
   const ok = answers.filter((a) => a.status === "правильно").length;
   const bad = answers.filter((a) => a.status === "неправильно").length;
   const none = answers.length - ok - bad;
-  const subjects = [...new Set(answers.map((a) => String(a.subject || "—")))];
-  let list = answers;
-  if (subject) list = list.filter((a) => String(a.subject || "—") === subject);
-  if (onlyWrong) list = list.filter((a) => a.status !== "правильно");
 
-  const tabs = [`<button type="button" class="tab ${subject ? "" : "active"}" data-subj="">Усі <b>${answers.length}</b></button>`]
-    .concat(
-      subjects.map((s) => {
-        const n = answers.filter((a) => String(a.subject || "—") === s).length;
-        return `<button type="button" class="tab ${subject === s ? "active" : ""}" data-subj="${escapeCell(s)}">${escapeCell(s)} <b>${n}</b></button>`;
-      })
-    )
-    .join("");
+  // колонка на кожен предмет (у порядку появи)
+  const bySubject = new Map();
+  answers.forEach((a) => {
+    const key = String(a.subject || "—");
+    if (!bySubject.has(key)) bySubject.set(key, []);
+    bySubject.get(key).push(a);
+  });
 
-  // таблиця як у Classtime: колонка з номером і колонка з результатом (зелена галочка / червоний хрестик на всю клітинку)
-  const rows = list
-    .map((a) => {
-      const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
-      const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-      return `<tr>
-        <td class="qn-cell"><button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
-          String(a.questionNumber ?? "?")
-        )}</button></td>
-        <td class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</td>
-      </tr>`;
+  const columns = [...bySubject.entries()]
+    .map(([subj, items]) => {
+      const sOk = items.filter((a) => a.status === "правильно").length;
+      const ratio = items.length ? sOk / items.length : 0;
+      const shown = onlyWrong ? items.filter((a) => a.status !== "правильно") : items;
+      const rows = shown
+        .map((a) => {
+          const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
+          const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
+          return `<div class="qrow">
+            <button type="button" class="qnum-btn" data-qid="${escapeCell(String(a.questionId))}" title="Показати питання">${escapeCell(
+              String(a.questionNumber ?? "?")
+            )}</button>
+            <span class="res-cell res-${st}" title="${escapeCell(String(a.status || ""))}">${sym}</span>
+          </div>`;
+        })
+        .join("");
+      return `<section class="subj-col">
+        <header class="subj-col-head">
+          <div class="subj-col-name">${escapeCell(subj)}</div>
+          <div class="subj-col-meta"><b>${sOk}</b> / ${items.length}</div>
+          <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
+        </header>
+        <div class="qrows">${rows || '<div class="qempty">Помилок немає 🎉</div>'}</div>
+      </section>`;
     })
     .join("");
 
@@ -1992,13 +2001,7 @@ function renderPopupAnswers() {
       <span class="sum sum-none">— Без відповіді <b>${none}</b></span>
       <label class="dialog-check ans-wrong"><input type="checkbox" id="ansOnlyWrong" ${onlyWrong ? "checked" : ""} /> лише помилки</label>
     </div>
-    <div class="tabs">${tabs}</div>
-    <div class="table-scroll ans-table">
-      <table class="res-table">
-        <thead><tr><th>Питання №</th><th>Результат</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="2" class="hint">Немає питань за фільтром.</td></tr>'}</tbody>
-      </table>
-    </div>`;
+    <div class="subj-cols">${columns}</div>`;
 }
 
 // --- Інформація про питання (клік на номер) ---
