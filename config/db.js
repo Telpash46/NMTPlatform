@@ -19,9 +19,9 @@ async function connectDB() {
   try {
     console.log("[db] Connecting to MongoDB…");
     await mongoose.connect(MONGODB_URI, {
-      // Швидкий фейл замість 30 с очікування, коли кластер недоступний
-      serverSelectionTimeoutMS: 10000,
-      connectTimeoutMS: 10000,
+      // Достатньо часу на повільне підключення з Vercel до Atlas (10 с було замало)
+      serverSelectionTimeoutMS: 30000,
+      connectTimeoutMS: 30000,
       socketTimeoutMS: 45000,
       maxPoolSize: 10,
       maxIdleTimeMS: 60000,
