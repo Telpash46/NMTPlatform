@@ -15,6 +15,8 @@ const computerSchema = new mongoose.Schema(
     lastLogin: { type: String, default: "" },
     lastUserName: { type: String, default: "" },
     lastSessionId: { type: String, default: "" },
+    /** Постійний ідентифікатор браузера/ПК (генерується на клієнті): за ним розпізнаємо той самий комп'ютер при зміні номера. */
+    deviceId: { type: String, default: "", index: true },
   },
   { collection: "computers" }
 );

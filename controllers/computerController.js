@@ -61,12 +61,12 @@ async function activeSessionFor(number) {
 }
 
 /** Повна картка комп'ютера в адмінку (подія) — викликається з входу, старту сесії тощо. */
-async function emitComputerState(number) {
+async function emitComputerState(number, extra) {
   try {
     if (!number || isHiddenComputer(number)) return;
     const c = await Computer.findOne({ number }).lean();
     if (!c) return;
-    rt.emitToAdmin("computer", buildComputerRow(c, await activeSessionFor(number)));
+    rt.emitToAdmin("computer", { ...buildComputerRow(c, await activeSessionFor(number)), ...(extra || {}) });
   } catch (e) {
     console.error("[emitComputerState]", e.message);
   }
@@ -208,9 +208,11 @@ exports.updateComputer = async (req, res) => {
       rt.emitToStudents("pc-block", { number: c.number, blocked: !!c.blocked });
     }
     if (renamedTo) {
+      // активні сесії переходять на новий номер, щоб прогрес лишився на тій самій картці
+      await Session.updateMany({ status: "active", computerNumber: before.number }, { $set: { computerNumber: renamedTo } });
       rt.emitToStudents("pc-set", { from: before.number, to: renamedTo }); // ПК сам оновить номер у браузері
     }
-    emitComputerState(c.number);
+    emitComputerState(c.number, renamedTo ? { previousNumber: before.number } : undefined);
   } catch (err) {
     console.error("[updateComputer]", err);
     res.status(500).json({ success: false, message: "Не вдалося змінити комп'ютер" });

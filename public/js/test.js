@@ -423,6 +423,13 @@ var studentId;
               return "";
             }
           })(),
+          deviceId: (function () {
+            try {
+              return localStorage.getItem("nmt-device") || "";
+            } catch (_) {
+              return "";
+            }
+          })(),
         }),
       });
       const data = await res.json();
@@ -2610,8 +2617,15 @@ var studentId;
       });
       channel.bind("pc-set", (e) => {
         if (e && e.from === pcNum && e.to) {
+          pcNum = String(e.to);
           try {
-            localStorage.setItem("nmt-computer", String(e.to));
+            localStorage.setItem("nmt-computer", pcNum);
+          } catch (_) {}
+          // перепідключаємо присутність уже з новим номером
+          try {
+            pusher.config.auth = { params: { ...(pusher.config.auth && pusher.config.auth.params), number: pcNum } };
+            pusher.disconnect();
+            setTimeout(() => pusher.connect(), 300);
           } catch (_) {}
         }
       });

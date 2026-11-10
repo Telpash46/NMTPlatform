@@ -53,7 +53,8 @@ loginForm.addEventListener("submit", async (e) => {
         username,
         password,
         variant: variant === "2" ? 2 : 1,
-        computerNumber
+        computerNumber,
+        deviceId: getDeviceId()
       })
     });
 
@@ -90,6 +91,23 @@ function getComputerNumber() {
   }
 }
 
+/** Постійний ідентифікатор цього браузера: за ним сервер упізнає той самий ПК, коли номер змінюється. */
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem("nmt-device") || "";
+    if (!id) {
+      id =
+        window.crypto && crypto.randomUUID
+          ? crypto.randomUUID()
+          : "d-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+      localStorage.setItem("nmt-device", id);
+    }
+    return id;
+  } catch (_) {
+    return "";
+  }
+}
+
 function normalizePc(v) {
   const s = String(v || "").trim().replace(/\s+/g, "").toUpperCase().slice(0, 12);
   return /^[0-9A-ZА-ЯІЇЄҐ-]{1,12}$/.test(s) ? s : "";
@@ -111,7 +129,7 @@ async function registerComputerOnServer(number) {
     const r = await fetch("/computer/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number, page: "login" }),
+      body: JSON.stringify({ number, page: "login", deviceId: getDeviceId() }),
     });
     const d = await r.json();
     showPcBlocked(!!(d && d.blocked));

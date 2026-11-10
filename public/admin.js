@@ -2497,12 +2497,25 @@ function pcSortList() {
 
 function upsertComputer(row) {
   if (!row || !row.number || String(row.number).toUpperCase() === "9019") return; // службовий ПК не показуємо
-  const i = pcList.findIndex((c) => c.number === row.number);
-  if (i >= 0) pcList[i] = { ...pcList[i], ...row };
-  else {
-    pcList.push(row);
-    pcSortList();
+  // той самий ПК шукаємо за id (переіменування) або за попереднім номером, потім за номером
+  let i = row.id ? pcList.findIndex((c) => c.id === row.id) : -1;
+  if (i < 0 && row.previousNumber) i = pcList.findIndex((c) => c.number === row.previousNumber);
+  if (i < 0) i = pcList.findIndex((c) => c.number === row.number);
+  const prev = i >= 0 ? pcList[i].number : "";
+  const { previousNumber, ...clean } = row;
+  if (i >= 0) pcList[i] = { ...pcList[i], ...clean };
+  else pcList.push(clean);
+  // стан «на зв'язку» переходить на новий номер, поки ПК не перепідключився
+  if (prev && prev !== row.number) {
+    if (pcOnline.has(prev)) {
+      pcOnline.delete(prev);
+      pcOnline.add(row.number);
+    }
+    // прибрати можливий дублікат уже з новим номером (наприклад, створений присутністю)
+    const dup = pcList.findIndex((c, idx) => idx !== i && c.number === row.number);
+    if (dup >= 0) pcList.splice(dup, 1);
   }
+  pcSortList();
   queuePcRender();
 }
 
