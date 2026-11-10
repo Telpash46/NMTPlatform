@@ -1997,9 +1997,9 @@ function renderPopupAnswers() {
       }
       const st = a.status === "правильно" ? "ok" : a.status === "неправильно" ? "bad" : "none";
       const sym = st === "ok" ? "✓" : st === "bad" ? "✕" : "—";
-      body += `<td class="res-td res-click" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(
+      body += `<td class="res-cell res-${st} res-click" data-qid="${escapeCell(String(a.questionId))}" title="${escapeCell(
         String(a.status || "")
-      )} — натисніть, щоб побачити питання"><span class="res-chip res-${st}">${sym}</span></td>`;
+      )} — натисніть, щоб побачити питання">${sym}</td>`;
     });
     body += "</tr>";
   }

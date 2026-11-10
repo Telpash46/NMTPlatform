@@ -2446,6 +2446,18 @@
     .opt-tag-ok { background: var(--success-soft); color: var(--success); }
     .opt-correct { border-color: var(--success); background: var(--success-soft); }
     .opt-user:not(.opt-correct) { border-color: var(--danger); background: var(--danger-soft); }
+
+    /* ===== Відступ між сводкою і таблицею; статус — суцільна клітинка ===== */
+    #stuAnswers { display: flex; flex-direction: column; gap: 18px; }
+    .ans-summary { margin-bottom: 2px; }
+    .matrix-table tbody td.res-cell {
+      padding: 0; height: 42px; border-radius: 0;
+      font-size: 1.25rem; font-weight: 900; line-height: 1; text-align: center; vertical-align: middle;
+      border-bottom: 1px solid var(--surface); border-left: 1px solid var(--surface);
+    }
+    .matrix-table tbody tr:last-child td.res-cell { border-bottom: none; }
+    .matrix-table td.res-click:hover { filter: brightness(0.93); }
+    .matrix-table .mx-num { padding: 0 12px; height: 42px; vertical-align: middle; }
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
@@ -2965,6 +2977,6 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261008-html"></script>
+  <script defer src="/admin.js?v=20261009-cells"></script>
 </body>
 </html>
