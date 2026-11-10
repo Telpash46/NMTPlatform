@@ -878,6 +878,7 @@ exports.adminFinishActiveSession = async (req, res) => {
     session.finishedAt = new Date();
     session.inBreak = false;
     await session.save();
+    require("../helpers/realtime").emitToStudents("session-closed", { sessionId });
 
     return res.json({ success: true, sessionId });
   } catch (err) {
@@ -1535,6 +1536,12 @@ exports.adminSetTimer = async (req, res) => {
       await session.save();
       updated++;
     }
+    // учні отримують новий час миттєво через WebSocket (канал exam-timer)
+    require("../helpers/realtime").emitToStudents("timer-set", {
+      seconds,
+      updatedAt: timerUpdatedAt.toISOString(),
+      at: Date.now(),
+    });
     res.json({ success: true, updated });
   } catch (err) {
     console.error("[adminSetTimer]", err);
@@ -1969,4 +1976,10 @@ exports.getAdminResultsLite = async (req, res) => {
 exports.getRealtimeConfig = (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ success: true, ...require("../helpers/realtime").getPublicConfig() });
+};
+
+/** GET /realtime-config — публічні налаштування каналу таймера для сторінки учня */
+exports.getStudentRealtimeConfig = (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, ...require("../helpers/realtime").getStudentConfig() });
 };

@@ -2507,36 +2507,95 @@ var studentId;
 
   /* ---------- header ---------- */
 
+  /** Одноразова синхронізація таймера та статусу сесії із сервером. */
+  async function resyncStudentTimer() {
+    try {
+      const r = await fetch(`/session/${sessionId}`, { cache: "no-store" });
+      const d = await r.json();
+      if (d.success && d.session && (d.session.isFinished || d.session.status === "finished")) {
+        handleSessionClosed("Сесію достроково завершено адміністратором.");
+        return;
+      }
+      if (d.success && d.timer && typeof d.timer.timeLeftSeconds === "number") {
+        if (d.timer.phase && d.timer.phase !== "break") {
+          timerPhase = d.timer.phase;
+        }
+        const nextTimerUpdatedAt = d.timer.timerUpdatedAt ? String(d.timer.timerUpdatedAt) : null;
+        if (nextTimerUpdatedAt && nextTimerUpdatedAt !== lastTimerUpdatedAt) {
+          showToast("Час на виконання тесту було змінено адміністратором.");
+        }
+        if (nextTimerUpdatedAt) {
+          lastTimerUpdatedAt = nextTimerUpdatedAt;
+        }
+        timeLeftSeconds = d.timer.timeLeftSeconds;
+      }
+    } catch (_) {}
+  }
+
+  /* ---------- WebSocket (Pusher): таймер і дострокове завершення в реальному часі ---------- */
+  let studentRtStarted = false;
+  let studentRtConnected = false;
+
+  function loadPusherScript() {
+    return new Promise((resolve, reject) => {
+      if (window.Pusher) return resolve();
+      const s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js";
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function startStudentRealtime() {
+    if (studentRtStarted) return;
+    studentRtStarted = true;
+    try {
+      const cfg = await (await fetch("/realtime-config", { cache: "no-store" })).json();
+      if (!cfg || !cfg.enabled) return;
+      await loadPusherScript();
+      const pusher = new window.Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+      pusher.connection.bind("connected", () => {
+        studentRtConnected = true;
+        resyncStudentTimer(); // звіряємось після (пере)підключення, щоб не пропустити зміни
+      });
+      pusher.connection.bind("state_change", (s) => {
+        if (s.current !== "connected") studentRtConnected = false;
+      });
+      const channel = pusher.subscribe(cfg.channel);
+      // адмін змінив час для всіх активних сесій
+      channel.bind("timer-set", (e) => {
+        if (timerMode !== "student" || timerPhase === "break") return;
+        const secs = Number(e && e.seconds);
+        if (!Number.isFinite(secs)) return;
+        timeLeftSeconds = Math.max(0, Math.floor(secs));
+        if (e.updatedAt) lastTimerUpdatedAt = String(e.updatedAt);
+        showToast("Час на виконання тесту було змінено адміністратором.");
+        tickTimer();
+      });
+      // адмін достроково завершив саме цю сесію
+      channel.bind("session-closed", (e) => {
+        if (e && sessionId && String(e.sessionId) === String(sessionId)) {
+          handleSessionClosed("Сесію достроково завершено адміністратором.");
+        }
+      });
+    } catch (_) {
+      /* без WebSocket працює звичайне опитування раз на кілька секунд */
+    }
+  }
+
   function startTimerDisplay() {
     if (timerInterval) clearInterval(timerInterval);
     clearStudentResync();
     tickTimer();
     timerInterval = setInterval(tickTimer, 1000);
+    startStudentRealtime();
     if (timerMode === "student" && timerPhase !== "break") {
-      studentTimerResyncId = setInterval(async () => {
-        try {
-          const r = await fetch(`/session/${sessionId}`, { cache: "no-store" });
-          const d = await r.json();
-          if (d.success && d.session && (d.session.isFinished || d.session.status === "finished")) {
-            handleSessionClosed("Сесію достроково завершено адміністратором.");
-            return;
-          }
-          if (d.success && d.timer && typeof d.timer.timeLeftSeconds === "number") {
-            if (d.timer.phase && d.timer.phase !== "break") {
-              timerPhase = d.timer.phase;
-            }
-            const nextTimerUpdatedAt = d.timer.timerUpdatedAt
-              ? String(d.timer.timerUpdatedAt)
-              : null;
-            if (nextTimerUpdatedAt && nextTimerUpdatedAt !== lastTimerUpdatedAt) {
-              showToast("Час на виконання тесту було змінено адміністратором.");
-            }
-            if (nextTimerUpdatedAt) {
-              lastTimerUpdatedAt = nextTimerUpdatedAt;
-            }
-            timeLeftSeconds = d.timer.timeLeftSeconds;
-          }
-        } catch (_) {}
+      let resyncTick = 0;
+      studentTimerResyncId = setInterval(() => {
+        // коли WebSocket на зв'язку — звіряємо рідше (раз на ~30 с); інакше кожні 5 с
+        if (studentRtConnected && ++resyncTick % 6 !== 0) return;
+        resyncStudentTimer();
       }, 5000);
     }
   }

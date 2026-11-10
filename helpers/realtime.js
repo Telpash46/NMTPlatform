@@ -10,6 +10,7 @@
  * У подіях лише числа й id сесії (без ПІБ) — канал публічний.
  */
 const CHANNEL = "admin-progress";
+const STUDENT_CHANNEL = "exam-timer"; // публічний канал для сторінки учня (таймер, дострокове завершення)
 
 let pusherInstance; // undefined = ще не ініціалізовано; false = вимкнено
 function getPusher() {
@@ -43,11 +44,11 @@ function getPublicConfig() {
     : { enabled: false };
 }
 
-function emit(event, payload) {
+function emit(event, payload, channel = CHANNEL) {
   const p = getPusher();
   if (!p) return;
   try {
-    const task = Promise.resolve(p.trigger(CHANNEL, event, payload)).catch((e) =>
+    const task = Promise.resolve(p.trigger(channel, event, payload)).catch((e) =>
       console.error("[realtime] trigger failed:", e.message)
     );
     // на Vercel дочекатись відправки після відповіді клієнту
@@ -117,4 +118,15 @@ function realtimeSessionPlugin(schema) {
   });
 }
 
-module.exports = { realtimeSessionPlugin, getPublicConfig, publishSession };
+/** Налаштування для сторінки учня (канал таймера). */
+function getStudentConfig() {
+  const c = getPublicConfig();
+  return c.enabled ? { ...c, channel: STUDENT_CHANNEL } : c;
+}
+
+/** Подія всім учням: { event, payload }. Лише числа й id сесії. */
+function emitToStudents(event, payload) {
+  emit(event, payload, STUDENT_CHANNEL);
+}
+
+module.exports = { realtimeSessionPlugin, getPublicConfig, getStudentConfig, emitToStudents, publishSession };
