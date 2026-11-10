@@ -430,8 +430,25 @@ async function buildAdminRowFromSession(s, opts = {}) {
   } else if (userId && mongoose.isValidObjectId(String(userId))) {
     user = await User.findById(userId).lean();
   }
-  const answersObj = getSessionAnswersObject(s);
-  const liveScoring = await scoreWholeTest(s, answersObj);
+  // Лёгкий режим (список): збережені бали, без читання questions/answers.
+  // Для анульованих та старих/імпортованих сесій без збережених балів — повний перерахунок.
+  let light = !!opts.light && !s.annulled && s.scores && s.maxScores && s.scoringBreakdown;
+  if (opts.light && !light) {
+    const full = await Session.findById(s._id).select("-adminReport.answers").lean();
+    if (full) s = full;
+  }
+  let liveScoring;
+  if (light) {
+    const bd = s.scoringBreakdown || {};
+    liveScoring = {
+      scores: s.scores,
+      maxScores: s.maxScores,
+      totalScore: bd.totalScore != null ? bd.totalScore : sumScoresForKeys(s.scores, Object.keys(s.scores)),
+      maxScore: bd.maxScore != null ? bd.maxScore : sumScoresForKeys(s.maxScores, Object.keys(s.maxScores)),
+    };
+  } else {
+    liveScoring = await scoreWholeTest(s, getSessionAnswersObject(s));
+  }
   const scores = liveScoring.scores && typeof liveScoring.scores === "object" ? liveScoring.scores : {};
   const maxScores =
     liveScoring.maxScores && typeof liveScoring.maxScores === "object" ? liveScoring.maxScores : {};
@@ -447,12 +464,14 @@ async function buildAdminRowFromSession(s, opts = {}) {
   const totalMaxScore = Number(liveScoring.maxScore || 0);
   const questions = Array.isArray(s.questions) ? s.questions : [];
   const manualReviewMap = getSessionManualReviewObject(s);
-  const manualReviewedCount = questions.reduce((acc, q) => {
-    const qid = String(q?.id || "").trim();
-    if (!qid) return acc;
-    return acc + (manualReviewMap[qid] === true ? 1 : 0);
-  }, 0);
-  const manualReviewTotal = questions.length;
+  const manualReviewedCount = light
+    ? Object.values(manualReviewMap).filter((v) => v === true).length
+    : questions.reduce((acc, q) => {
+        const qid = String(q?.id || "").trim();
+        if (!qid) return acc;
+        return acc + (manualReviewMap[qid] === true ? 1 : 0);
+      }, 0);
+  const manualReviewTotal = light ? Number(s.questionsCount) || 0 : questions.length;
 
   const surname = item.surname || user?.surname || "";
   const name = item.name || user?.name || "";
@@ -527,6 +546,7 @@ function userSearchFilter(q) {
 
 /** GET /admin/results — розширені поля + сумісність зі старою таблицею */
 exports.getAdminResults = async (req, res) => {
+  const t0 = Date.now();
   try {
     const filter = {
       status: "finished",
@@ -553,14 +573,25 @@ exports.getAdminResults = async (req, res) => {
       ];
     }
 
-    let query = Session.find(filter)
-      .select("-adminReport.answers")
-      .sort({ finishedAt: -1, _id: -1 })
-      .allowDiskUse(true);
-    if (skip) query = query.skip(skip);
-    // limit+1 — так дізнаємось, чи є ще записи, без повного countDocuments (він скануює всю колекцію)
-    if (limit) query = query.limit(limit + 1);
-    let sessions = await query.lean();
+    let sessions;
+    if (limit) {
+      // Легкий запит: без масивів questions/answers (вони важкі) — рахунки беремо збережені під час завершення/перерахунку
+      sessions = await Session.aggregate([
+        { $match: filter },
+        { $sort: { finishedAt: -1, _id: -1 } },
+        { $skip: skip },
+        // limit+1 — так дізнаємось, чи є ще записи, без повного countDocuments
+        { $limit: limit + 1 },
+        { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } },
+        { $project: { questions: 0, answers: 0, "adminReport.answers": 0, "scoringBreakdown.byQuestion": 0 } },
+      ]).allowDiskUse(true);
+    } else {
+      sessions = await Session.find(filter)
+        .select("-adminReport.answers")
+        .sort({ finishedAt: -1, _id: -1 })
+        .allowDiskUse(true)
+        .lean();
+    }
     const hasMore = limit ? sessions.length > limit : false;
     if (hasMore) sessions = sessions.slice(0, limit);
     // загальна кількість: для списку без пошуку — з кешованих лічильників
@@ -577,7 +608,7 @@ exports.getAdminResults = async (req, res) => {
     const rows = await Promise.all(
       sessions.map(async (session) => {
         try {
-          return { row: await buildAdminRowFromSession(session, { usersById, omitAnswers: true }) };
+          return { row: await buildAdminRowFromSession(session, { usersById, omitAnswers: true, light: !!limit }) };
         } catch (err) {
           console.error(
             "[getAdminResults] Failed to build session row",
@@ -594,6 +625,7 @@ exports.getAdminResults = async (req, res) => {
       success: true,
       results,
       hasMore,
+      ms: Date.now() - t0,
       total: total != null ? total : skip + results.length + (hasMore ? 1 : 0),
     });
   } catch (err) {
