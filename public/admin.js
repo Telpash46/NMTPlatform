@@ -3814,16 +3814,19 @@ function journalAnswerRows(session) {
       numbers: subj && Array.isArray(subj.numbers) ? subj.numbers : [],
       correct: Number(subj && subj.correct) || 0,
       total: Number(subj && subj.total) || 0,
+      score: Number(subj && subj.score) || 0,
+      maxScore: Number(subj && subj.maxScore) || 0,
       has: !!subj,
     };
   });
   const scores = subjects
     .map((s) => {
       if (!s.has) return `<td class="aj-score">—</td>`;
-      const ratio = s.total ? s.correct / s.total : 0;
+      const ratio = s.maxScore ? s.score / s.maxScore : s.total ? s.correct / s.total : 0;
       return `<td class="aj-score">
-        <div class="aj-score-top"><span class="aj-score-name">${escapeCell(s.name)}</span><span><b>${s.correct}</b> / ${s.total}</span></div>
+        <div class="aj-score-top"><span class="aj-score-name">${escapeCell(s.name)}</span><span class="aj-points" title="Бали за предмет"><b>${s.score}</b> / ${s.maxScore} б.</span></div>
         <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
+        <div class="aj-score-sub">правильних відповідей: ${s.correct} з ${s.total}</div>
       </td>`;
     })
     .join("");
@@ -3843,6 +3846,18 @@ function journalAnswerRows(session) {
     html += "</tr>";
   }
   return html;
+}
+
+/** Бали учня за частинами тесту (блок 1, блок 2) і разом — у шапці учня. */
+function journalScoreChips(sc) {
+  if (!sc) return "";
+  const chip = (label, v, max, cls) =>
+    `<span class="aj-chip aj-pts ${cls || ""}">${label} <b>${Number(v) || 0}</b> / ${Number(max) || 0}</span>`;
+  return (
+    chip("Блок 1:", sc.block1, sc.block1Max) +
+    chip("Блок 2:", sc.block2, sc.block2Max) +
+    chip("Разом:", sc.total, sc.totalMax, "aj-pts-total")
+  );
 }
 
 /** Усі рядки учня в таблиці (у новому вигляді їх багато: шапка, бали, питання). */
@@ -3896,6 +3911,7 @@ function buildActiveRow(session) {
             <span class="aj-chip">Блок <b class="c-block">${session.currentBlock}</b></span>
             <span class="aj-chip">⏱ <span class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}">${escapeCell(timeAgo)} тому</span></span>
             <span class="c-status">${statusBadge}</span>
+            ${journalScoreChips(session.scores)}
             <span class="aj-progress c-progress">${progressBar}</span>
             ${endBtn}
           </div>

@@ -2642,7 +2642,14 @@
     }
     .aj-chip b { color: var(--text); }
     .aj-progress { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; }
-    .aj-progress .progress-bar { width: 140px; }
+    .aj-progress .progress-bar { width: 240px; height: 18px; }
+    .aj-progress .progress-fill { font-size: 0.74rem; }
+    .aj-progress > span { font-size: 0.98rem !important; font-weight: 800; color: var(--text); margin-left: 10px !important; }
+    .aj-chip.aj-pts b { font-size: 0.92rem; }
+    .aj-chip.aj-pts-total { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+    .aj-chip.aj-pts-total b { color: var(--primary); }
+    .aj-points { white-space: nowrap; }
+    .aj-score-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 5px; }
     #activeSessionsTable.aj td.aj-score { padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border-strong); }
     #activeSessionsTable.aj tr.aj-scores td.aj-num { background: var(--surface-2); border-bottom: 1px solid var(--border-strong); }
     .aj-score-top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px; font-variant-numeric: tabular-nums; }

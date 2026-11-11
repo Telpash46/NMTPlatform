@@ -832,6 +832,23 @@ function buildSubjectMarks(questions, answersMap) {
   });
 }
 
+/** Бали активної сесії: блок 1 (укр. мова + математика), блок 2 (історія + предмет за вибором), разом. */
+function buildLiveScores(scoring) {
+  if (!scoring) return null;
+  const scores = scoring.scores || {};
+  const maxScores = scoring.maxScores || {};
+  const block1Keys = ["ukr_language", "math"];
+  const block2Keys = Object.keys(maxScores).filter((k) => !block1Keys.includes(k));
+  return {
+    block1: sumScoresForKeys(scores, block1Keys),
+    block1Max: sumScoresForKeys(maxScores, block1Keys),
+    block2: sumScoresForKeys(scores, block2Keys),
+    block2Max: sumScoresForKeys(maxScores, block2Keys),
+    total: Number(scoring.totalScore) || 0,
+    totalMax: Number(scoring.maxScore) || 0,
+  };
+}
+
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
@@ -850,7 +867,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer")
+      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -863,8 +880,20 @@ exports.getAdminActiveSessions = async (req, res) => {
     ]);
 
 
+    // бали «наживо» — тим самим підрахунком, що й у результатах
+    const liveScoring = await Promise.all(
+      sessions.map(async (s) => {
+        try {
+          return await scoreWholeTest(s, getSessionAnswersObject(s));
+        } catch (err) {
+          console.error("[getAdminActiveSessions] scoring failed", s?._id?.toString?.() || "unknown", err);
+          return null;
+        }
+      })
+    );
+
     const activeSessions = sessions
-      .map((s) => {
+      .map((s, sIdx) => {
         try {
         const user = s.userId || {};
         const answersMap = getSessionAnswersObject(s);
@@ -905,7 +934,12 @@ exports.getAdminActiveSessions = async (req, res) => {
           currentQuestionSubject: currentQuestion?.subject || null,
           answeredCount,
           totalQuestions,
-          subjects: buildSubjectMarks(questions, answersMap),
+          subjects: buildSubjectMarks(questions, answersMap).map((subj) => ({
+            ...subj,
+            score: scoreBySlug(liveScoring[sIdx]?.scores, subj.slug),
+            maxScore: maxScoreBySlug(liveScoring[sIdx]?.maxScores, subj.slug),
+          })),
+          scores: buildLiveScores(liveScoring[sIdx]),
           progress: totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0,
           elapsedSeconds,
           timeRemainingSeconds,
