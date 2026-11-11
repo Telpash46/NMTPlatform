@@ -3753,6 +3753,7 @@ function renderActiveSessionsTable(sessions, append = false) {
   }
 
   sessions.forEach((session) => activeSessionsBody.appendChild(buildActiveRow(session)));
+  updateCollapseAllBtn();
 }
 
 // ===== Вигляд таблиці активних сесій: новий (відповіді за предметами) / старий =====
@@ -3806,6 +3807,7 @@ function renderActiveJournalHead() {
 /** Рядки відповідей одного учня у спільній таблиці: бали за предметами + рядок на кожне питання. */
 function journalAnswerRows(session) {
   const sid = escapeCell(String(session.sessionId || ""));
+  const collapsed = activeCollapsed.has(String(session.sessionId || ""));
   const subjects = AJ_GROUPS.map(([key, title]) => {
     const subj = journalSubject(session, key);
     return {
@@ -3833,7 +3835,7 @@ function journalAnswerRows(session) {
   let html = `<tr class="aj-scores" data-sid="${sid}"><td class="aj-num"></td>${scores}</tr>`;
   const maxRows = Math.max(0, ...subjects.map((s) => s.marks.length));
   for (let i = 0; i < maxRows; i += 1) {
-    html += `<tr class="aj-q" data-sid="${sid}"><td class="aj-num">${i + 1}</td>`;
+    html += `<tr class="aj-q${collapsed ? " hidden" : ""}" data-sid="${sid}"><td class="aj-num">${i + 1}</td>`;
     subjects.forEach((s) => {
       const ch = s.marks[i];
       if (ch === undefined) {
@@ -3847,6 +3849,64 @@ function journalAnswerRows(session) {
   }
   return html;
 }
+
+// Згорнуті учні: рядки з відповідями приховано, шапка й бали за предметами лишаються
+const ACTIVE_COLLAPSED_KEY = "nmt-admin-active-collapsed";
+const activeCollapsed = new Set();
+try {
+  (JSON.parse(localStorage.getItem(ACTIVE_COLLAPSED_KEY) || "[]") || []).forEach((id) => activeCollapsed.add(String(id)));
+} catch (_) {}
+
+function saveActiveCollapsed() {
+  try { localStorage.setItem(ACTIVE_COLLAPSED_KEY, JSON.stringify([...activeCollapsed].slice(-500))); } catch (_) {}
+}
+
+function journalCollapseBtn(sessionId) {
+  const collapsed = activeCollapsed.has(String(sessionId || ""));
+  return `<button type="button" class="aj-toggle" data-aj-toggle="${escapeCell(String(sessionId || ""))}" aria-expanded="${!collapsed}">${
+    collapsed ? "▸ Розгорнути" : "▾ Згорнути"
+  }</button>`;
+}
+
+function setActiveCollapsed(sessionId, collapsed) {
+  const sid = String(sessionId || "");
+  if (!sid) return;
+  if (collapsed) activeCollapsed.add(sid);
+  else activeCollapsed.delete(sid);
+  activeRowsOf(sid).forEach((row) => {
+    if (row.classList.contains("aj-q")) row.classList.toggle("hidden", collapsed);
+    const btn = row.querySelector("[data-aj-toggle]");
+    if (btn) {
+      btn.textContent = collapsed ? "▸ Розгорнути" : "▾ Згорнути";
+      btn.setAttribute("aria-expanded", String(!collapsed));
+    }
+  });
+}
+
+function updateCollapseAllBtn() {
+  const btn = document.getElementById("activeCollapseAll");
+  if (!btn) return;
+  btn.classList.toggle("hidden", activeViewOld);
+  const all = activeSessions.length > 0 && activeSessions.every((x) => activeCollapsed.has(String(x.sessionId)));
+  btn.textContent = all ? "Розгорнути всіх" : "Згорнути всіх";
+  btn.dataset.mode = all ? "expand" : "collapse";
+}
+
+activeSessionsBody?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-aj-toggle]");
+  if (!btn) return;
+  const sid = btn.dataset.ajToggle;
+  setActiveCollapsed(sid, !activeCollapsed.has(sid));
+  saveActiveCollapsed();
+  updateCollapseAllBtn();
+});
+
+document.getElementById("activeCollapseAll")?.addEventListener("click", (e) => {
+  const collapse = e.currentTarget.dataset.mode !== "expand";
+  activeSessions.forEach((x) => setActiveCollapsed(x.sessionId, collapse));
+  saveActiveCollapsed();
+  updateCollapseAllBtn();
+});
 
 /** Бали учня за частинами тесту (блок 1, блок 2) і разом — у шапці учня. */
 function journalScoreChips(sc) {
@@ -3913,6 +3973,7 @@ function buildActiveRow(session) {
             <span class="c-status">${statusBadge}</span>
             ${journalScoreChips(session.scores)}
             <span class="aj-progress c-progress">${progressBar}</span>
+            ${journalCollapseBtn(session.sessionId)}
             ${endBtn}
           </div>
         </td>

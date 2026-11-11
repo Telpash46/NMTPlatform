@@ -149,7 +149,7 @@
       /* border-radius: 12px; */
       object-fit: contain;
       background: rgba(255, 255, 255, 0.08);
-      padding: 6px;
+      /* padding: 6px; */
       flex: none;
     }
 
@@ -2681,6 +2681,12 @@
       background: var(--surface); border: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;
     }
     .aj-chip b { color: var(--text); }
+    .aj-toggle {
+      height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .aj-toggle:hover { background: var(--primary-soft); color: var(--primary); }
     .aj-progress { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; }
     .aj-progress .progress-bar { width: 240px; height: 18px; }
     .aj-progress .progress-fill { font-size: 0.74rem; }
@@ -3101,7 +3107,8 @@
               <input type="checkbox" id="autoRefreshCheckbox" checked />
               <span>Авто-оновлення</span>
             </label>
-            <button type="button" id="activeViewToggle" class="btn-admin secondary" style="margin-left: auto;">Старий вигляд</button>
+            <button type="button" id="activeCollapseAll" class="btn-admin secondary" style="margin-left: auto;">Згорнути всіх</button>
+            <button type="button" id="activeViewToggle" class="btn-admin secondary">Старий вигляд</button>
           </div>
           <div id="activeSessionsStatus" class="status-line">Завантаження активних сесій...</div>
           <div id="activeMarksLegend" class="am-legend">
