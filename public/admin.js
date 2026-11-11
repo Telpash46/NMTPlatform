@@ -3,7 +3,6 @@ const resultsBody = document.getElementById("resultsBody");
 const importFile = document.getElementById("importFile");
 const importSubmitBtn = document.getElementById("importSubmitBtn");
 const importStatus = document.getElementById("importStatus");
-const importPreview = document.getElementById("importPreview");
 const importPreviewWrap = document.getElementById("importPreviewWrap");
 const importResultWrap = document.getElementById("importResultWrap");
 const importResultBody = document.getElementById("importResultBody");
@@ -46,6 +45,35 @@ const statsLoaded = { results: false, students: false, active: false };
 let serverStats = null;
 let currentPeriodId = ""; // "" = усі періоди (вибраний навчальний рік / сесія)
 
+/** Номер предмета за вибором у файлі імпорту (колонка C) → slug і назва. */
+const IMPORT_ELECTIVES = [
+  [1, "english", "Англійська мова"],
+  [2, "ukr_literature", "Українська література"],
+  [3, "physics", "Фізика"],
+  [4, "chemistry", "Хімія"],
+  [5, "geography", "Географія"],
+  [6, "biology", "Біологія"],
+];
+
+function importElectiveLabel(slug) {
+  const hit = IMPORT_ELECTIVES.find((e) => e[1] === slug);
+  return hit ? hit[2] : String(slug || "");
+}
+
+/** Значення колонки C → slug: номер 1–6 (також приймається назва або slug предмета). */
+function importElectiveSlug(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (!raw) return "";
+  if (/^\d+([.,]0+)?$/.test(raw)) {
+    const n = parseInt(raw, 10);
+    const byNum = IMPORT_ELECTIVES.find((e) => e[0] === n);
+    return byNum ? byNum[1] : "";
+  }
+  const low = raw.toLowerCase();
+  const byName = IMPORT_ELECTIVES.find((e) => e[1] === low || e[2].toLowerCase() === low);
+  return byName ? byName[1] : "";
+}
+
 function normalizeHeaderKey(k) {
   return String(k || "")
     .trim()
@@ -53,52 +81,112 @@ function normalizeHeaderKey(k) {
     .replace(/\s+/g, "");
 }
 
-/** Рядок з Excel/об'єкта → { fullName, className, electiveSubject, login?, password? } */
-function normalizeStudentRow(raw) {
-  const out = {};
-  if (!raw || typeof raw !== "object") return out;
-  Object.keys(raw).forEach((k) => {
-    const nk = normalizeHeaderKey(k);
-    const v = raw[k];
-    if (nk === "fullname") out.fullName = v;
-    else if (nk === "classname") out.className = v;
-    else if (nk === "electivesubject") out.electiveSubject = v;
-    else if (nk === "login") out.login = v;
-    else if (nk === "password") out.password = v;
-  });
-  return out;
+/** CSV з Excel буває у UTF-8 або Windows-1251 — пробуємо обидва. */
+function decodeCsvBytes(buf) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch (_) {
+    text = new TextDecoder("windows-1251").decode(buf);
+  }
+  return text.replace(/^﻿/, "");
+}
+
+/**
+ * Таблиця (масив рядків) → рядки імпорту.
+ * Колонка A — ПІБ, B — клас, C — номер предмета за вибором. Перший рядок із заголовками пропускається.
+ * Старий формат із заголовками fullName / className / electiveSubject (+ login, password) теж підтримується.
+ * Результат: [{ line, fullName, className, electiveRaw, electiveSubject, login, password, error }]
+ */
+function importRowsFromMatrix(matrix) {
+  const cell = (row, i) => (i >= 0 && row && row[i] != null ? String(row[i]).trim() : "");
+  let cols = { fullName: 0, className: 1, elective: 2, login: -1, password: -1 };
+  let start = 0;
+
+  const first = (matrix[0] || []).map(normalizeHeaderKey);
+  if (first.includes("fullname")) {
+    cols = {
+      fullName: first.indexOf("fullname"),
+      className: first.indexOf("classname"),
+      elective: first.indexOf("electivesubject"),
+      login: first.indexOf("login"),
+      password: first.indexOf("password"),
+    };
+    start = 1;
+  } else if (/^(піб|п\.і\.б|фіо|ф\.и\.о|прізвище|учень|ім'я|name)/i.test(cell(matrix[0], 0))) {
+    start = 1; // рядок заголовків з шаблону
+  }
+
+  const rows = [];
+  for (let i = start; i < matrix.length; i += 1) {
+    const r = matrix[i];
+    const fullName = cell(r, cols.fullName).replace(/\s+/g, " ");
+    const className = cell(r, cols.className);
+    const electiveRaw = cell(r, cols.elective);
+    if (!fullName && !className && !electiveRaw) continue; // порожній рядок
+    const electiveSubject = importElectiveSlug(electiveRaw);
+    let error = "";
+    if (!fullName) error = "Немає ПІБ (колонка A)";
+    else if (!className) error = "Немає класу (колонка B)";
+    else if (!electiveRaw) error = "Немає номера предмета (колонка C)";
+    else if (!electiveSubject) error = `Невідомий номер предмета «${electiveRaw}» — потрібно від 1 до 6`;
+    rows.push({
+      line: i + 1,
+      fullName,
+      className,
+      electiveRaw,
+      electiveSubject,
+      login: cell(r, cols.login),
+      password: cell(r, cols.password),
+      error,
+    });
+  }
+  return rows;
 }
 
 function parseFileToRows(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     const name = (file.name || "").toLowerCase();
+    const isText = name.endsWith(".csv") || name.endsWith(".txt");
     reader.onload = (e) => {
       try {
         const data = e.target.result;
-        if (name.endsWith(".csv") || name.endsWith(".txt")) {
-          const wb = window.XLSX.read(String(data), { type: "string" });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
-          resolve(rows.map(normalizeStudentRow));
-        } else {
-          const wb = window.XLSX.read(data, { type: "array" });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
-          resolve(rows.map(normalizeStudentRow));
-        }
+        const wb = isText
+          ? window.XLSX.read(decodeCsvBytes(data), { type: "string", raw: true }) // raw: «10-11» не стає датою
+          : window.XLSX.read(data, { type: "array" });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        if (!sheet || !sheet["!ref"]) return resolve([]);
+        // читаємо завжди від A1, навіть якщо перші рядки/колонки порожні
+        const range = window.XLSX.utils.decode_range(sheet["!ref"]);
+        range.s.r = 0;
+        range.s.c = 0;
+        const matrix = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false, range });
+        resolve(importRowsFromMatrix(matrix));
       } catch (err) {
         reject(err);
       }
     };
     reader.onerror = () => reject(new Error("Не вдалося прочитати файл"));
-    if (name.endsWith(".csv") || name.endsWith(".txt")) {
-      reader.readAsText(file, "UTF-8");
-    } else {
-      reader.readAsArrayBuffer(file);
-    }
+    reader.readAsArrayBuffer(file);
   });
 }
+
+/** Шаблон для заповнення: заголовки A–C і довідка з номерами предметів праворуч. */
+function downloadImportTemplate() {
+  if (typeof window.XLSX === "undefined") {
+    window.alert("Не завантажилася бібліотека Excel. Перевірте інтернет і оновіть сторінку.");
+    return;
+  }
+  const aoa = [["ПІБ", "Клас", "Номер предмета за вибором", "", "№", "Предмет за вибором"]];
+  IMPORT_ELECTIVES.forEach(([num, , label]) => aoa.push(["", "", "", "", num, label]));
+  const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [{ wch: 34 }, { wch: 10 }, { wch: 28 }, { wch: 4 }, { wch: 5 }, { wch: 26 }];
+  const wb = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(wb, ws, "Учні");
+  window.XLSX.writeFile(wb, "shablon-importu-uchniv.xlsx");
+}
+document.getElementById("importTemplateBtn")?.addEventListener("click", downloadImportTemplate);
 
 function exportRowsToXlsx(rows, fileName, sheetName) {
   if (typeof window.XLSX === "undefined") {
@@ -108,6 +196,36 @@ function exportRowsToXlsx(rows, fileName, sheetName) {
   const ws = window.XLSX.utils.json_to_sheet(rows);
   window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
   window.XLSX.writeFile(wb, fileName);
+}
+
+const IMPORT_PREVIEW_LIMIT = 300;
+
+function renderImportPreview(rows) {
+  const body = document.getElementById("importPreviewBody");
+  const note = document.getElementById("importPreviewNote");
+  if (!body) return;
+  // рядки з помилками — першими, щоб їх було видно одразу
+  const sorted = rows.filter((r) => r.error).concat(rows.filter((r) => !r.error));
+  body.innerHTML = sorted
+    .slice(0, IMPORT_PREVIEW_LIMIT)
+    .map(
+      (r) => `<tr class="${r.error ? "import-row-bad" : ""}">
+        <td>${r.line}</td>
+        <td>${escapeCell(r.fullName || "—")}</td>
+        <td>${escapeCell(r.className || "—")}</td>
+        <td>${
+          r.electiveSubject
+            ? `${escapeCell(r.electiveRaw)} — ${escapeCell(importElectiveLabel(r.electiveSubject))}`
+            : escapeCell(r.electiveRaw || "—")
+        }</td>
+        <td>${r.error ? escapeCell(r.error) : '<span class="import-ok">Готово</span>'}</td>
+      </tr>`
+    )
+    .join("");
+  if (note) {
+    note.textContent =
+      sorted.length > IMPORT_PREVIEW_LIMIT ? `Показано перші ${IMPORT_PREVIEW_LIMIT} з ${sorted.length} рядків.` : "";
+  }
 }
 
 if (importFile) {
@@ -129,17 +247,28 @@ if (importFile) {
     }
 
     try {
-      pendingImportRows = await parseFileToRows(f);
-      importPreview.textContent = JSON.stringify(pendingImportRows.slice(0, 30), null, 2);
-      if (pendingImportRows.length > 30) {
-        importPreview.textContent += `\n… і ще ${pendingImportRows.length - 30} рядків`;
-      }
-      importPreviewWrap.classList.remove("hidden");
+      const rows = await parseFileToRows(f);
+      const good = rows.filter((r) => !r.error);
+      const bad = rows.length - good.length;
+      pendingImportRows = good.map((r) => {
+        const out = { fullName: r.fullName, className: r.className, electiveSubject: r.electiveSubject };
+        if (r.login) out.login = r.login;
+        if (r.password) out.password = r.password;
+        return out;
+      });
+      renderImportPreview(rows);
+      importPreviewWrap.classList.toggle("hidden", rows.length === 0);
       importSubmitBtn.disabled = pendingImportRows.length === 0;
-      importStatus.textContent = `Розпізнано рядків: ${pendingImportRows.length}`;
+      if (!rows.length) {
+        importStatus.textContent = "У файлі не знайдено рядків з учнями. Перевірте, що дані — на першому аркуші в колонках A, B, C.";
+      } else {
+        importStatus.textContent =
+          `Знайдено рядків: ${rows.length}. Готово до імпорту: ${good.length}.` +
+          (bad ? ` З помилками: ${bad} — їх буде пропущено, виправте файл і завантажте знову.` : "");
+      }
     } catch (err) {
       console.error(err);
-      importStatus.textContent = "Не вдалося розпізнати файл. Перевірте формат (колонки fullName, className, electiveSubject).";
+      importStatus.textContent = "Не вдалося розпізнати файл. Потрібен .xlsx або .csv: колонка A — ПІБ, B — клас, C — номер предмета.";
     }
   });
 }
@@ -173,7 +302,7 @@ if (importSubmitBtn) {
           tr.innerHTML = `
             <td>${escapeCell(row.fullName)}</td>
             <td>${escapeCell(row.className)}</td>
-            <td>${escapeCell(row.electiveSubject)}</td>
+            <td>${escapeCell(importElectiveLabel(row.electiveSubject))}</td>
             <td>${escapeCell(row.login)}</td>
             <td><strong>${escapeCell(row.password)}</strong></td>
             <td>—</td>`;
@@ -1361,7 +1490,7 @@ if (exportImportedAccountsXlsxBtn) {
     const rows = (lastImportedAccounts || []).map((row) => ({
       "ПІБ": row.fullName || "—",
       "Клас": row.className || "—",
-      "Предмет за вибором": row.electiveSubject || "—",
+      "Предмет за вибором": row.electiveSubject ? importElectiveLabel(row.electiveSubject) : "—",
       "Логін": row.login || "—",
       "Пароль": row.password || "—",
       "Примітка": row.error || "—",

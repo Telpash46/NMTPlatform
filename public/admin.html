@@ -1382,6 +1382,39 @@
       white-space: pre-wrap;
     }
 
+    /* інструкція до імпорту */
+    .import-guide {
+      display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; margin: 4px 0 18px;
+      padding: 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2);
+    }
+    .import-guide__title { margin: 0 0 10px; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .import-steps { margin: 0; padding: 0; list-style: none; counter-reset: istep; display: flex; flex-direction: column; gap: 12px; }
+    .import-steps li { counter-increment: istep; position: relative; padding-left: 38px; font-size: 0.9rem; line-height: 1.5; min-height: 26px; }
+    .import-steps li::before {
+      content: counter(istep); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--primary-soft); color: var(--primary); font-size: 0.8rem; font-weight: 800;
+    }
+    .import-steps .btn-admin { margin-top: 8px; }
+    .import-steps .btn-admin svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .import-cols { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .import-cols span { display: flex; align-items: center; gap: 10px; font-size: 0.88rem; }
+    .import-cols b, .import-legend td:first-child {
+      flex: none; width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+      background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; font-weight: 700;
+    }
+    .import-guide__side { align-self: start; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+    .import-legend { width: 100%; border-collapse: separate; border-spacing: 0 6px; margin: -6px 0; font-size: 0.88rem; }
+    .import-legend td { padding: 0; border: 0; background: none; }
+    .import-legend td:first-child { display: flex; margin-right: 10px; background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+    .import-legend td:last-child { width: 100%; font-weight: 600; }
+    .import-preview-table { max-height: 340px; overflow-y: auto; }
+    .import-row-bad td { background: var(--danger-soft); }
+    .import-row-bad td:last-child { color: var(--danger); font-weight: 700; }
+    .import-ok { color: var(--success); font-weight: 700; }
+    @media (max-width: 860px) { .import-guide { grid-template-columns: 1fr; } }
+
     .import-table-wrap {
       overflow-x: auto;
       margin-top: 12px;
@@ -2985,14 +3018,56 @@
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
             <div>
-              <h3 class="card-title">Імпорт учнів (CSV / Excel)</h3>
+              <h3 class="card-title">Імпорт учнів з Excel або CSV</h3>
               <p class="card-desc">
-                Завантажте файл з колонками: <strong>fullName</strong>, <strong>className</strong>, <strong>electiveSubject</strong>
-                (роздільник — кома або крапка з комою). Для Excel збережіть аркуш як CSV або використайте .xlsx —
-                таблицю буде прочитано з першого аркуша. Якщо логін/пароль не вказані, вони генеруються автоматично.
+                Завантажте список учнів файлом — облікові записи з логінами та паролями буде створено автоматично.
               </p>
             </div>
           </div>
+
+          <div class="import-guide">
+            <div class="import-guide__main">
+              <h4 class="import-guide__title">Як підготувати файл</h4>
+              <ol class="import-steps">
+                <li>
+                  <strong>Завантажте шаблон</strong> і відкрийте його в Excel.
+                  <div><button type="button" id="importTemplateBtn" class="btn-admin secondary small">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    Завантажити шаблон (.xlsx)
+                  </button></div>
+                </li>
+                <li>
+                  <strong>Заповніть три колонки</strong>, по одному учню в рядку, починаючи з другого рядка:
+                  <div class="import-cols">
+                    <span><b>A</b> ПІБ — спершу прізвище, потім ім'я</span>
+                    <span><b>B</b> Клас, наприклад 11-А</span>
+                    <span><b>C</b> Номер предмета за вибором (див. таблицю)</span>
+                  </div>
+                </li>
+                <li><strong>Збережіть файл</strong> як .xlsx або .csv і оберіть його нижче.</li>
+                <li><strong>Перевірте попередній перегляд</strong> і натисніть «Імпортувати в базу».</li>
+                <li><strong>Збережіть логіни й паролі</strong> кнопкою «Експорт створених облікових записів».</li>
+              </ol>
+              <p class="hint">
+                Перший рядок із заголовками пропускається. Довідку з номерами предметів праворуч у шаблоні можна не
+                видаляти — зчитуються лише колонки A, B і C першого аркуша. Рядки з помилками не імпортуються.
+              </p>
+            </div>
+            <div class="import-guide__side">
+              <h4 class="import-guide__title">Номери предметів (колонка C)</h4>
+              <table class="import-legend">
+                <tbody>
+                  <tr><td>1</td><td>Англійська мова</td></tr>
+                  <tr><td>2</td><td>Українська література</td></tr>
+                  <tr><td>3</td><td>Фізика</td></tr>
+                  <tr><td>4</td><td>Хімія</td></tr>
+                  <tr><td>5</td><td>Географія</td></tr>
+                  <tr><td>6</td><td>Біологія</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div class="import-period-hint" id="importPeriodHint"></div>
           <input type="file" id="importFile" accept=".csv,.txt,.xlsx,.xls,text/csv" />
           <div class="btn-row">
@@ -3003,8 +3078,22 @@
           </div>
           <div id="importStatus" class="status-line"></div>
           <div id="importPreviewWrap" class="hidden">
-            <p class="hint">Попередній перегляд рядків:</p>
-            <div id="importPreview" class="import-preview"></div>
+            <h3 class="subtitle">Попередній перегляд</h3>
+            <div class="import-table-wrap import-preview-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Рядок</th>
+                    <th>ПІБ</th>
+                    <th>Клас</th>
+                    <th>Предмет за вибором</th>
+                    <th>Стан</th>
+                  </tr>
+                </thead>
+                <tbody id="importPreviewBody"></tbody>
+              </table>
+            </div>
+            <p class="hint" id="importPreviewNote"></p>
           </div>
           <div id="importResultWrap" class="hidden">
             <h3 class="subtitle">Створені облікові записи (збережіть паролі)</h3>
@@ -3291,7 +3380,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261111-students2"></script>
+  <script defer src="/admin.js?v=20261111-import"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>
