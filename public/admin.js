@@ -4372,13 +4372,23 @@ function initSidebar() {
 }
 
 // ===== Поточний акаунт адміністратора (сайдбар) =====
-// Дані беруться з того, що зберіг вхід (localStorage "user").
+// Дані — з окремого запису "adminUser", який зберігає вхід адміністратора. Спільний запис "user"
+// перезаписується учнівським входом у цьому ж браузері, тому береться лише якщо це не учень.
 (function renderSidebarAccount() {
   const box = document.getElementById("sidebarAccount");
   if (!box) return;
-  let user = null;
-  try { user = JSON.parse(localStorage.getItem("user") || "null"); } catch (_) {}
-  if (!user || typeof user !== "object") {
+  const read = (key) => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) || "null");
+      return v && typeof v === "object" ? v : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const isStaff = (u) => !!u && String(u.role || "student").trim().toLowerCase() !== "student";
+  const shared = read("user");
+  const user = read("adminUser") || (isStaff(shared) ? shared : null);
+  if (!user) {
     box.classList.add("hidden");
     return;
   }
@@ -4421,6 +4431,7 @@ if (logoutModal) {
 logoutConfirmBtn?.addEventListener("click", () => {
   try {
     localStorage.removeItem("user");
+    localStorage.removeItem("adminUser");
     localStorage.removeItem("currentSessionId");
     localStorage.removeItem("currentBlock");
   } catch (_) {}

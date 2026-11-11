@@ -63,6 +63,8 @@ adminLoginForm?.addEventListener("submit", async (e) => {
     if (data.success && role !== "student") {
       clearOldTestSession();
       localStorage.setItem("user", JSON.stringify(data.user));
+      // окремий запис для адмінки: учнівський вхід у цьому ж браузері його не перезапише
+      localStorage.setItem("adminUser", JSON.stringify(data.user));
       window.location.href = "/admin";
     } else if (data.success) {
       message.textContent = "Ця форма лише для адміністраторів. Учні входять через основну форму.";
@@ -134,6 +136,7 @@ loginForm.addEventListener("submit", async (e) => {
       clearOldTestSession();
       localStorage.setItem("user", JSON.stringify(data.user));
       const role = String(data.user?.role || "student").trim().toLowerCase();
+      if (role !== "student") localStorage.setItem("adminUser", JSON.stringify(data.user));
       window.location.href = role !== "student" ? "/admin" : "/test.html";
     } else {
       message.textContent = data.message || "Невірний логін або пароль";
