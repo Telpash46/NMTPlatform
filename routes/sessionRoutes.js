@@ -27,6 +27,9 @@ const {
   postSetQuestionReviewForSession,
   postImportStudents,
   getAdminStudents,
+  createStudent,
+  updateStudent,
+  deleteStudent,
   exportResultsXlsx,
   getExamSettings,
   postExamSettings,
@@ -99,6 +102,10 @@ router.post("/admin/results/mark-question-correct", postMarkQuestionCorrectForAl
 router.post("/admin/results/recalculate-finished", postRecalculateFinishedResults);
 router.post("/admin/students/import", postImportStudents);
 router.get("/admin/students", (req, res) => serveCached(req, res, getAdminStudents, "students"));
+// після /admin/students/import та /admin/students/bulk-delete, щоб :id їх не перехопив
+router.post("/admin/students", createStudent);
+router.post("/admin/students/:id", updateStudent);
+router.delete("/admin/students/:id", deleteStudent);
 router.get("/admin/export/results.xlsx", exportResultsXlsx);
 router.get("/admin/export/answers.xlsx", exportAnswersXlsx);
 router.get("/admin/exam-settings", getExamSettings);

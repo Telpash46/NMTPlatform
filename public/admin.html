@@ -2084,10 +2084,12 @@
     .dialog-text { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
     .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .dialog-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
-    .dialog-field select, .dialog-add-row input[type="text"] {
+    .dialog-field select, .dialog-field input[type="text"], .dialog-add-row input[type="text"] {
       height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
       background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem;
     }
+    .dialog-error { margin: 0; color: var(--danger); font-size: 0.88rem; font-weight: 600; }
+    .dialog-error:empty { display: none; }
     .dialog-check { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; }
     .dialog-check input { width: 17px; height: 17px; accent-color: var(--primary); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
@@ -2956,6 +2958,7 @@
             </div>
           </div>
           <div class="btn-row">
+            <button type="button" id="studentAddBtn" class="btn-admin">+ Додати учня</button>
             <button type="button" id="exportAllAccountsXlsxBtn" class="btn-admin secondary">
               Експорт усіх облікових записів (.xlsx)
             </button>
@@ -3206,7 +3209,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261111-codes"></script>
+  <script defer src="/admin.js?v=20261111-students"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

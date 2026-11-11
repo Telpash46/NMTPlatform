@@ -1231,7 +1231,7 @@ function studentRowHtml(row) {
       <td>${escapeCell(row.login || "—")}</td>
       <td><code class="pw">${escapeCell(row.password || "—")}</code></td>
       <td>${escapeCell(formatDate(row.createdAt))}</td>
-      <td><div class="row-actions"><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button></div></td>
+      <td><div class="row-actions"><button type="button" class="details-btn" data-edit-student-id="${sid}" title="Редагувати обліковий запис">Редагувати</button><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button><button type="button" class="delete-btn" data-delete-student-id="${sid}" title="Видалити обліковий запис">${ICON_TRASH}<span>Видалити</span></button></div></td>
     </tr>`;
 }
 
@@ -1856,8 +1856,137 @@ resultsHead?.addEventListener("change", (e) => {
 // --- Делегування подій таблиці учнів ---
 studentsBody?.addEventListener("click", (e) => {
   const mv = e.target.closest(".move-btn");
-  if (mv) moveRecords("students", [String(mv.dataset.moveStudentId)]);
+  if (mv) return moveRecords("students", [String(mv.dataset.moveStudentId)]);
+  const ed = e.target.closest("[data-edit-student-id]");
+  if (ed) {
+    const row = allStudents.find((s) => String(s.id) === String(ed.dataset.editStudentId));
+    if (row) openStudentAccountDialog(row);
+    return;
+  }
+  const del = e.target.closest("[data-delete-student-id]");
+  if (del) deleteStudentAccount(String(del.dataset.deleteStudentId), del);
 });
+document.getElementById("studentAddBtn")?.addEventListener("click", () => openStudentAccountDialog(null));
+
+// --- Створення / редагування / видалення облікового запису учня ---
+const STUDENT_ELECTIVES = [
+  ["english", "Англійська мова"],
+  ["ukr_literature", "Українська література"],
+  ["physics", "Фізика"],
+  ["chemistry", "Хімія"],
+  ["geography", "Географія"],
+  ["biology", "Біологія"],
+];
+let studentAccountDialog = null;
+
+/** row = null — новий учень; інакше редагування наявного. */
+function openStudentAccountDialog(row) {
+  if (!studentAccountDialog) {
+    studentAccountDialog = document.createElement("dialog");
+    studentAccountDialog.className = "admin-dialog";
+    document.body.appendChild(studentAccountDialog);
+  }
+  const dlg = studentAccountDialog;
+  const isEdit = !!row;
+  const val = (v) => (v && v !== "—" ? escapeCell(v).replace(/"/g, "&quot;") : "");
+  // у закешованому списку може не бути electiveSlug — тоді визначаємо за назвою предмета
+  const currentSlug = isEdit
+    ? row.electiveSlug || (STUDENT_ELECTIVES.find(([, label]) => label === row.electiveSubject) || [])[0] || ""
+    : "";
+  const options = STUDENT_ELECTIVES.map(
+    ([slug, label]) =>
+      `<option value="${slug}" ${currentSlug === slug ? "selected" : ""}>${escapeCell(label)}</option>`
+  ).join("");
+  dlg.innerHTML = `
+    <form class="dialog-body" autocomplete="off">
+      <h3>${isEdit ? "Редагувати учня" : "Новий учень"}</h3>
+      <label class="dialog-field">Прізвище та ім'я
+        <input type="text" name="fullName" maxlength="120" required value="${isEdit ? val(row.fullName) : ""}" />
+      </label>
+      <label class="dialog-field">Клас
+        <input type="text" name="className" maxlength="20" required placeholder="напр. 11-А" value="${isEdit ? val(row.className) : ""}" />
+      </label>
+      <label class="dialog-field">Предмет за вибором
+        <select name="electiveSubject" required>
+          <option value="" ${currentSlug ? "" : "selected"} disabled>Оберіть предмет</option>
+          ${options}
+        </select>
+      </label>
+      <label class="dialog-field">Логін
+        <input type="text" name="login" maxlength="40" autocomplete="off" spellcheck="false"
+          ${isEdit ? "required" : 'placeholder="Порожньо — згенерувати автоматично"'} value="${isEdit ? val(row.login) : ""}" />
+      </label>
+      <label class="dialog-field">Пароль
+        <input type="text" name="password" maxlength="64" autocomplete="off" spellcheck="false"
+          ${isEdit ? "required" : 'placeholder="Порожньо — згенерувати автоматично"'} value="${isEdit ? val(row.password) : ""}" />
+      </label>
+      <p class="dialog-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-admin secondary" data-act="cancel">Скасувати</button>
+        <button type="submit" class="btn-admin">${isEdit ? "Зберегти" : "Створити"}</button>
+      </div>
+    </form>`;
+  const form = dlg.querySelector("form");
+  const errEl = dlg.querySelector(".dialog-error");
+  const submitBtn = dlg.querySelector('button[type="submit"]');
+  dlg.querySelector('[data-act="cancel"]').onclick = () => dlg.close();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    errEl.textContent = "";
+    submitBtn.disabled = true;
+    const fd = new FormData(form);
+    const body = {
+      fullName: String(fd.get("fullName") || "").trim(),
+      className: String(fd.get("className") || "").trim(),
+      electiveSubject: String(fd.get("electiveSubject") || ""),
+      login: String(fd.get("login") || "").trim(),
+      password: String(fd.get("password") || ""),
+    };
+    try {
+      const url = isEdit ? `/admin/students/${encodeURIComponent(row.id)}` : withPeriod("/admin/students");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося зберегти");
+      dlg.close();
+      await loadPeriods();
+      reloadForPeriod();
+    } catch (err) {
+      errEl.textContent = String(err.message || err);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  };
+  dlg.showModal();
+  form.elements.fullName.focus();
+}
+
+async function deleteStudentAccount(id, btn) {
+  const row = allStudents.find((s) => String(s.id) === id);
+  const who = row ? `«${row.fullName}» (логін ${row.login})` : "цього учня";
+  if (
+    !window.confirm(
+      `Видалити обліковий запис ${who}?\nЙого буде деактивовано й прибрано зі списку (результати тестів збережуться).`
+    )
+  )
+    return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/admin/students/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося видалити");
+    selectedStudents.delete(id);
+    await loadPeriods();
+    reloadForPeriod();
+    refreshBulkBar();
+  } catch (err) {
+    window.alert(String(err.message || err));
+    if (btn) btn.disabled = false;
+  }
+}
 studentsBody?.addEventListener("change", (e) => {
   const c = e.target.closest(".row-check");
   if (!c) return;

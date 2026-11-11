@@ -1327,6 +1327,157 @@ exports.postImportStudents = async (req, res) => {
   }
 };
 
+const STUDENT_FILTER = {
+  isActive: { $ne: false },
+  $or: [{ role: { $exists: false } }, { role: "student" }],
+};
+const STUDENT_LOGIN_RE = /^[a-z0-9._-]{2,40}$/;
+
+function studentRow(u) {
+  return {
+    id: String(u._id),
+    periodId: u.periodId ? String(u.periodId) : "",
+    fullName: `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—",
+    className: u.class || "—",
+    electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
+    electiveSlug: u.electiveSubject ? normalizeSubjectSlug(u.electiveSubject) : "",
+    login: u.login || "—",
+    password: u.password || "—",
+    createdAt: u.createdAt || null,
+  };
+}
+
+/**
+ * Перевіряє поля форми учня. Повертає { error } або { fields }.
+ * login/password можуть бути порожні (тоді вирішує викликач: згенерувати або лишити як є).
+ */
+function parseStudentInput(body) {
+  const b = body || {};
+  const fullName = String(b.fullName || "").trim().replace(/\s+/g, " ").slice(0, 120);
+  const className = String(b.className || "").trim().slice(0, 20);
+  const electiveSlug = normalizeSubjectSlug(b.electiveSubject);
+  const login = String(b.login || "").trim().toLowerCase();
+  const password = String(b.password ?? "");
+
+  if (!fullName) return { error: "Вкажіть прізвище та ім'я" };
+  if (!className) return { error: "Вкажіть клас" };
+  if (!electiveSlug || !ALLOWED_ELECTIVE_SLUGS.has(electiveSlug)) return { error: "Оберіть предмет за вибором" };
+  if (password && (password !== password.trim() || password.length < 4 || password.length > 64)) {
+    return { error: "Пароль: від 4 до 64 символів, без пробілів на початку і в кінці" };
+  }
+  const { surname, name } = splitFullName(fullName);
+  return { fields: { surname: surname || "—", name: name || "—", className, electiveSlug, login, password } };
+}
+
+function checkStudentLoginFormat(login) {
+  if (login === "admin") return "Логін admin зарезервовано";
+  if (!STUDENT_LOGIN_RE.test(login)) {
+    return "Логін: від 2 до 40 символів — латинські літери, цифри, крапка, дефіс або підкреслення";
+  }
+  return "";
+}
+
+/** Наступний вільний логін виду u00001. */
+async function nextFreeStudentLogin() {
+  let seq = (await User.countDocuments()) + 1;
+  for (;;) {
+    const candidate = `u${String(seq).padStart(5, "0")}`;
+    seq += 1;
+    if (!(await User.exists({ login: candidate }))) return candidate;
+  }
+}
+
+/** POST /admin/students — body: { fullName, className, electiveSubject, login?, password? } */
+exports.createStudent = async (req, res) => {
+  try {
+    const parsed = parseStudentInput(req.body);
+    if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+    const f = parsed.fields;
+
+    let login = f.login;
+    if (login) {
+      const bad = checkStudentLoginFormat(login);
+      if (bad) return res.status(400).json({ success: false, message: bad });
+      if (await User.exists({ login })) {
+        return res.status(409).json({ success: false, message: `Логін «${login}» уже зайнято (можливо, видаленим акаунтом)` });
+      }
+    } else {
+      login = await nextFreeStudentLogin();
+    }
+
+    const user = await User.create({
+      periodId: periodFromReq(req) || (await getCurrentPeriodId()),
+      name: f.name,
+      surname: f.surname,
+      class: f.className,
+      login,
+      password: f.password || generatePassword(10),
+      electiveSubject: f.electiveSlug,
+      isActive: true,
+    });
+    res.json({ success: true, student: studentRow(user) });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return res.status(409).json({ success: false, message: "Такий логін уже зайнято" });
+    }
+    console.error("[createStudent]", err);
+    res.status(500).json({ success: false, message: "Не вдалося створити обліковий запис" });
+  }
+};
+
+/** POST /admin/students/:id — body: { fullName, className, electiveSubject, login, password } (порожні login/password не змінюються) */
+exports.updateStudent = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const user = await User.findOne({ _id: id, ...STUDENT_FILTER });
+    if (!user) return res.status(404).json({ success: false, message: "Обліковий запис не знайдено" });
+
+    const parsed = parseStudentInput(req.body);
+    if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+    const f = parsed.fields;
+
+    if (f.login && f.login !== user.login) {
+      const bad = checkStudentLoginFormat(f.login);
+      if (bad) return res.status(400).json({ success: false, message: bad });
+      if (await User.exists({ login: f.login, _id: { $ne: user._id } })) {
+        return res.status(409).json({ success: false, message: `Логін «${f.login}» уже зайнято (можливо, видаленим акаунтом)` });
+      }
+      user.login = f.login;
+    }
+    user.surname = f.surname;
+    user.name = f.name;
+    user.class = f.className;
+    user.electiveSubject = f.electiveSlug;
+    if (f.password) user.password = f.password;
+    await user.save();
+    res.json({ success: true, student: studentRow(user) });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return res.status(409).json({ success: false, message: "Такий логін уже зайнято" });
+    }
+    console.error("[updateStudent]", err);
+    res.status(500).json({ success: false, message: "Не вдалося зберегти зміни" });
+  }
+};
+
+/**
+ * DELETE /admin/students/:id — як і масове видалення: акаунт деактивується і зникає зі списку,
+ * результати тестів зберігаються.
+ */
+exports.deleteStudent = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const r = await User.updateOne({ _id: id, ...STUDENT_FILTER }, { $set: { isActive: false } });
+    if (!r.matchedCount) return res.status(404).json({ success: false, message: "Обліковий запис не знайдено" });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[deleteStudent]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити обліковий запис" });
+  }
+};
+
 /** GET /admin/students — список створених учнів (логін/пароль для адмінки) */
 exports.getAdminStudents = async (req, res) => {
   try {
@@ -1350,16 +1501,7 @@ exports.getAdminStudents = async (req, res) => {
       limit ? User.countDocuments(filter) : Promise.resolve(null),
     ]);
 
-    const rows = users.map((u) => ({
-      id: String(u._id),
-      periodId: u.periodId ? String(u.periodId) : "",
-      fullName: `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—",
-      className: u.class || "—",
-      electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
-      login: u.login || "—",
-      password: u.password || "—",
-      createdAt: u.createdAt || null,
-    }));
+    const rows = users.map(studentRow);
 
     res.json({ success: true, students: rows, total: total != null ? total : rows.length });
   } catch (err) {
