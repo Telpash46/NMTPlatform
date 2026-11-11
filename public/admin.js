@@ -3406,6 +3406,7 @@ function applyProgressEvent(p, isNew) {
   // тримаємо локальні дані актуальними
   const item = activeSessions.find((s) => String(s.sessionId) === p.sessionId);
   if (item) Object.assign(item, p);
+  queueActiveMarksRefresh(p.sessionId);
 }
 
 function removeActiveRow(sessionId) {
@@ -3752,8 +3753,59 @@ function renderActiveSessionsTable(sessions, append = false) {
     return;
   }
 
-  sessions.forEach((session, idx) => {
+  sessions.forEach((session) => activeSessionsBody.appendChild(buildActiveRow(session)));
+}
+
+// ===== Вигляд таблиці активних сесій: новий (відповіді за предметами) / старий =====
+const ACTIVE_VIEW_KEY = "nmt-admin-active-view";
+let activeViewOld = false;
+try { activeViewOld = localStorage.getItem(ACTIVE_VIEW_KEY) === "old"; } catch (_) {}
+
+function applyActiveView() {
+  document.getElementById("activeHeadNew")?.classList.toggle("hidden", activeViewOld);
+  document.getElementById("activeHeadOld")?.classList.toggle("hidden", !activeViewOld);
+  document.getElementById("activeMarksLegend")?.classList.toggle("hidden", activeViewOld);
+  const btn = document.getElementById("activeViewToggle");
+  if (btn) btn.textContent = activeViewOld ? "Новий вигляд" : "Старий вигляд";
+}
+applyActiveView();
+
+document.getElementById("activeViewToggle")?.addEventListener("click", () => {
+  activeViewOld = !activeViewOld;
+  try { localStorage.setItem(ACTIVE_VIEW_KEY, activeViewOld ? "old" : "new"); } catch (_) {}
+  applyActiveView();
+  renderActiveSessionsTable(activeSessions);
+});
+
+const AM_MARKS = {
+  1: ["ok", "✓", "правильно"],
+  0: ["bad", "✗", "неправильно"],
+  p: ["part", "±", "частково"],
+  "-": ["none", "·", "без відповіді"],
+};
+
+/** Клітинка предмета: лічильник і позначка на кожне питання. */
+function subjectMarksCell(label, subj, showName) {
+  if (!subj) return `<td data-label="${escapeCell(label)}" class="am-cell">—</td>`;
+  const nums = Array.isArray(subj.numbers) ? subj.numbers : [];
+  const marks = String(subj.marks || "")
+    .split("")
+    .map((ch, i) => {
+      const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
+      return `<span class="am ${cls}" title="№ ${nums[i] || i + 1} — ${text}">${sym}</span>`;
+    })
+    .join("");
+  const name = showName ? `${escapeCell(subj.name || "")} · ` : "";
+  return `<td data-label="${escapeCell(label)}" class="am-cell">
+    <div class="am-head">${name}<b>${Number(subj.correct) || 0}</b> ✓ · ${Number(subj.answered) || 0}/${Number(subj.total) || 0}</div>
+    <div class="am-list">${marks}</div>
+  </td>`;
+}
+
+function buildActiveRow(session) {
+  {
     const tr = document.createElement("tr");
+    tr.dataset.sid = String(session.sessionId || "");
 
     // Визначити статус
     let statusBadge = session.inBreak
@@ -3776,7 +3828,41 @@ function renderActiveSessionsTable(sessions, append = false) {
     const subjectDisplay = session.currentQuestionSubject || "—";
 
     const timeAgo = formatTimeAgo(session.startedAt);
-    
+    const endBtn = `<button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
+      String(session.sessionId || "")
+    )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>`;
+
+    if (!activeViewOld) {
+      const subjects = Array.isArray(session.subjects) ? session.subjects : [];
+      const bySlug = (slug) => subjects.find((s) => s.slug === slug);
+      const elective = subjects.filter((s) => !s.core);
+      const electiveCells = elective.length
+        ? elective.map((s) => subjectMarksCell("Предмет за вибором", s, true))
+        : [subjectMarksCell("Предмет за вибором", null)];
+      // кілька «некорінних» предметів (рідкість) — в одній клітинці
+      const electiveCell =
+        electiveCells.length > 1
+          ? `<td data-label="Предмет за вибором" class="am-cell">${electiveCells
+              .map((c) => c.replace(/^<td[^>]*>/, "<div>").replace(/<\/td>$/, "</div>"))
+              .join("")}</td>`
+          : electiveCells[0];
+      tr.innerHTML = `
+        <td data-label="ПІБ"><strong>${escapeCell(session.fullName)}</strong><div style="font-size:0.74rem;color:var(--text-muted);">${escapeCell(session.login)}</div></td>
+        <td data-label="Клас">${escapeCell(session.className)}</td>
+        <td data-label="ПК" class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</td>
+        ${subjectMarksCell("Українська мова", bySlug("ukr_language"))}
+        ${subjectMarksCell("Математика", bySlug("math"))}
+        ${subjectMarksCell("Історія України", bySlug("history"))}
+        ${electiveCell}
+        <td data-label="Блок" class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
+        <td data-label="Прогрес" class="c-progress" style="white-space: nowrap;">${progressBar}</td>
+        <td data-label="Минуло часу" class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}" style="font-size: 0.85rem; white-space: nowrap;">${escapeCell(timeAgo)} тому</td>
+        <td data-label="Статус" class="c-status">${statusBadge}</td>
+        <td data-label="Дія" style="text-align:center;">${endBtn}</td>
+      `;
+      return tr;
+    }
+
     tr.innerHTML = `
       <td data-label="Логін">${escapeCell(session.login)}</td>
       <td data-label="ПІБ">${escapeCell(session.fullName)}</td>
@@ -3796,9 +3882,39 @@ function renderActiveSessionsTable(sessions, append = false) {
       </td>
     `;
 
-    tr.dataset.sid = String(session.sessionId || "");
-    activeSessionsBody.appendChild(tr);
-  });
+    return tr;
+  }
+}
+
+// Після події прогресу позначки відповідей дотягуються точково (у самій події їх немає — канал публічний)
+const activeMarksQueue = new Set();
+let activeMarksTimer = null;
+function queueActiveMarksRefresh(sessionId) {
+  if (activeViewOld || !sessionId) return;
+  activeMarksQueue.add(String(sessionId));
+  if (activeMarksTimer) return;
+  activeMarksTimer = setTimeout(async () => {
+    activeMarksTimer = null;
+    const ids = [...activeMarksQueue].slice(0, 100);
+    ids.forEach((id) => activeMarksQueue.delete(id));
+    try {
+      const res = await fetch(`/admin/active-sessions?ids=${encodeURIComponent(ids.join(","))}`);
+      const data = await res.json();
+      if (!res.ok || data.success === false) return;
+      (data.sessions || []).forEach((s) => {
+        const idx = activeSessions.findIndex((x) => String(x.sessionId) === String(s.sessionId));
+        if (idx >= 0) activeSessions[idx] = s;
+        const old = activeSessionsBody?.querySelector(`tr[data-sid="${CSS.escape(String(s.sessionId))}"]`);
+        if (!old || activeViewOld) return;
+        const fresh = buildActiveRow(s);
+        fresh.classList.add("row-flash");
+        old.replaceWith(fresh);
+      });
+    } catch (e) {
+      console.error("Помилка оновлення відповідей:", e);
+    }
+    if (activeMarksQueue.size) queueActiveMarksRefresh([...activeMarksQueue][0]);
+  }, 1000);
 }
 
 async function finishActiveSession(sessionId) {

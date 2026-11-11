@@ -764,6 +764,74 @@ exports.getAdminResults = async (req, res) => {
   }
 };
 
+const CORE_SUBJECT_ORDER = ["ukr_language", "math", "history"];
+
+/** Чи збігається хоча б одна пара у завданні на відповідність (часткова відповідь). */
+function isAnswerPartiallyCorrect(question, userAnswer) {
+  const correct = getQuestionCorrectValue(question);
+  if (
+    !correct || typeof correct !== "object" || Array.isArray(correct) ||
+    !userAnswer || typeof userAnswer !== "object" || Array.isArray(userAnswer) ||
+    isForcedIncorrectAnswer(userAnswer)
+  ) {
+    return false;
+  }
+  return Object.keys(correct).some((key) => {
+    const raw = userAnswer[key];
+    if (raw === undefined || raw === null || isForcedIncorrectElement(raw)) return false;
+    return normalizeText(raw) !== "" && normalizeText(raw) === normalizeText(correct[key]);
+  });
+}
+
+/**
+ * Позначки відповідей за предметами для таблиці активних сесій.
+ * marks — рядок по одному символу на питання: "1" правильно, "0" неправильно, "p" частково, "-" без відповіді.
+ */
+function buildSubjectMarks(questions, answersMap) {
+  const groups = new Map();
+  (Array.isArray(questions) ? questions : []).forEach((q) => {
+    if (!q || q.id == null) return;
+    const slug = normalizeSubjectSlug(q.subject) || "other";
+    if (!groups.has(slug)) groups.set(slug, []);
+    groups.get(slug).push(q);
+  });
+  const slugs = [...groups.keys()].sort((a, b) => {
+    const ia = CORE_SUBJECT_ORDER.indexOf(a);
+    const ib = CORE_SUBJECT_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return slugs.map((slug) => {
+    const list = groups
+      .get(slug)
+      .slice()
+      .sort((a, b) => Number(a.questionNumber || 0) - Number(b.questionNumber || 0));
+    let correct = 0;
+    let answered = 0;
+    const marks = list
+      .map((q) => {
+        const userRaw = answersMap[String(q.id)];
+        if (!answerIsFilled(unwrapForcedIncorrectAnswer(userRaw))) return "-";
+        answered += 1;
+        if (isAnswerCorrect(q, userRaw)) {
+          correct += 1;
+          return "1";
+        }
+        return isAnswerPartiallyCorrect(q, userRaw) ? "p" : "0";
+      })
+      .join("");
+    return {
+      slug,
+      name: slug === "other" ? "Інше" : subjectSlugToDisplay(slug),
+      core: CORE_SUBJECT_ORDER.includes(slug),
+      marks,
+      numbers: list.map((q) => Number(q.questionNumber) || 0),
+      correct,
+      answered,
+      total: list.length,
+    };
+  });
+}
+
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
@@ -772,10 +840,17 @@ exports.getAdminActiveSessions = async (req, res) => {
       status: "active",
       startedAt: { $gt: new Date(Date.now() - MAX_SESSION_HOURS * 3600 * 1000) },
     };
+    // ?ids=a,b — точкове оновлення окремих рядків (після події прогресу)
+    const ids = String(req.query.ids || "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter((x) => mongoose.isValidObjectId(x))
+      .slice(0, 100);
+    if (req.query.ids !== undefined) activeFilter._id = { $in: ids };
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question")
+      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -830,6 +905,7 @@ exports.getAdminActiveSessions = async (req, res) => {
           currentQuestionSubject: currentQuestion?.subject || null,
           answeredCount,
           totalQuestions,
+          subjects: buildSubjectMarks(questions, answersMap),
           progress: totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0,
           elapsedSeconds,
           timeRemainingSeconds,

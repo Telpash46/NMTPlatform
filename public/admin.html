@@ -2605,6 +2605,23 @@
     tr.row-leave td { opacity: 0; transition: opacity 0.3s ease; }
     #activeSessionsBody .progress-fill { transition: width 0.5s ease; }
 
+    /* позначки відповідей за предметами (новий вигляд активних сесій) */
+    .am-cell { min-width: 190px; max-width: 260px; vertical-align: top; }
+    .am-head { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px; white-space: nowrap; }
+    .am-head b { color: var(--text); font-weight: 700; }
+    .am-list { display: flex; flex-wrap: wrap; gap: 2px; }
+    .am {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 15px; height: 15px; border-radius: 4px;
+      font-size: 0.66rem; font-weight: 800; line-height: 1; cursor: default;
+    }
+    .am.ok { background: var(--success-soft); color: var(--success); }
+    .am.bad { background: var(--danger-soft); color: var(--danger); }
+    .am.part { background: var(--warning-soft); color: var(--warning); }
+    .am.none { background: var(--surface-3); color: var(--text-muted); }
+    .am-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.78rem; color: var(--text-muted); margin: 0 0 10px; }
+    .am-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+
     /* ===== Комп'ютери ===== */
     .pc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 6px 0 14px; }
     .pc-stat { padding: 12px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
@@ -2984,11 +3001,34 @@
               <input type="checkbox" id="autoRefreshCheckbox" checked />
               <span>Авто-оновлення</span>
             </label>
+            <button type="button" id="activeViewToggle" class="btn-admin secondary" style="margin-left: auto;">Старий вигляд</button>
           </div>
           <div id="activeSessionsStatus" class="status-line">Завантаження активних сесій...</div>
+          <div id="activeMarksLegend" class="am-legend">
+            <span><span class="am ok">✓</span> правильно</span>
+            <span><span class="am bad">✗</span> неправильно</span>
+            <span><span class="am part">±</span> частково</span>
+            <span><span class="am none">·</span> без відповіді</span>
+          </div>
           <div class="table-scroll">
             <table id="activeSessionsTable">
-              <thead>
+              <thead id="activeHeadNew">
+                <tr>
+                  <th>ПІБ</th>
+                  <th>Клас</th>
+                  <th>ПК</th>
+                  <th>Українська мова</th>
+                  <th>Математика</th>
+                  <th>Історія України</th>
+                  <th>Предмет за вибором</th>
+                  <th>Блок</th>
+                  <th>Прогрес</th>
+                  <th>Минуло часу</th>
+                  <th>Статус</th>
+                  <th>Дія</th>
+                </tr>
+              </thead>
+              <thead id="activeHeadOld" class="hidden">
                 <tr>
                   <th>Логін</th>
                   <th>ПІБ</th>

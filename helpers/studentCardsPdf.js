@@ -1,5 +1,6 @@
 /**
- * PDF з картками учнів для друку: логін, пароль, адреса сайту, вказівки.
+ * PDF з картками учнів для друку: логін, пароль, адреса сайту, коротка вказівка.
+ * Макет чорно-білий (без заливок), сітка 3 картки в ряд — максимум на аркуші A4.
  * Шрифт Roboto (кирилиця) — як у scripts/generateAnswerKeyPdfs.js.
  */
 
@@ -70,124 +71,86 @@ function cardNode(student, siteUrl) {
         [
           {
             stack: [
-              centered("Пробний НМТ", {
-                color: "#ffffff",
-                bold: true,
-                fontSize: 13,
-                margin: [10, 11, 10, 11],
-              }),
-            ],
-            fillColor: "#1d4e89",
-          },
-        ],
-        [
-          {
-            stack: [
-              centered("Харківський ліцей №46", {
-                bold: true,
-                fontSize: 11,
-                color: "#1d4e89",
-                margin: [12, 10, 12, 0],
+              centered("Пробний НМТ · Харківський ліцей №46", {
+                fontSize: 6.5,
+                color: "#444444",
               }),
               centered(name, {
                 bold: true,
-                fontSize: 14,
-                color: "#12263f",
-                margin: [12, 4, 12, 0],
+                fontSize: 10.5,
+                color: "#000000",
+                margin: [0, 2, 0, 0],
               }),
               centered(`Клас: ${className}`, {
-                fontSize: 11,
-                color: "#3e5168",
-                margin: [12, 3, 12, 10],
+                fontSize: 7.5,
+                color: "#444444",
+                margin: [0, 1, 0, 3],
               }),
-            ],
-            fillColor: "#f4f7fb",
-          },
-        ],
-        [
-          {
-            margin: [12, 10, 12, 0],
-            table: {
-              widths: ["*", 8, "*"],
-              body: [
-                [
-                  {
-                    stack: [
-                      centered("Логін", { fontSize: 8, color: "#667085" }),
-                      centered(login, {
-                        bold: true,
-                        fontSize: 12,
-                        color: "#12263f",
-                        margin: [0, 3, 0, 0],
-                      }),
+              {
+                margin: [4, 0, 4, 0],
+                table: {
+                  widths: ["*", "*"],
+                  body: [
+                    [
+                      {
+                        stack: [
+                          centered("Логін", { fontSize: 6, color: "#555555" }),
+                          centered(login, {
+                            bold: true,
+                            fontSize: 11,
+                            color: "#000000",
+                            margin: [0, 1, 0, 0],
+                          }),
+                        ],
+                      },
+                      {
+                        stack: [
+                          centered("Пароль", { fontSize: 6, color: "#555555" }),
+                          centered(password, {
+                            bold: true,
+                            fontSize: 11,
+                            color: "#000000",
+                            margin: [0, 1, 0, 0],
+                          }),
+                        ],
+                      },
                     ],
-                    fillColor: "#e8eef6",
-                  },
-                  { text: "", fillColor: "#ffffff" },
-                  {
-                    stack: [
-                      centered("Пароль", { fontSize: 8, color: "#667085" }),
-                      centered(password, {
-                        bold: true,
-                        fontSize: 12,
-                        color: "#12263f",
-                        margin: [0, 3, 0, 0],
-                      }),
-                    ],
-                    fillColor: "#e8eef6",
-                  },
-                ],
-              ],
-            },
-            layout: {
-              hLineWidth: () => 0,
-              vLineWidth: () => 0,
-              paddingLeft: () => 4,
-              paddingRight: () => 4,
-              paddingTop: () => 7,
-              paddingBottom: () => 7,
-              fillColor: (row, node, col) => (col === 1 ? "#ffffff" : "#e8eef6"),
-            },
-          },
-        ],
-        [
-          {
-            stack: [
-              centered("Адреса сайту", {
-                fontSize: 8,
-                color: "#667085",
-                margin: [12, 8, 12, 0],
-              }),
+                  ],
+                },
+                layout: {
+                  hLineWidth: () => 0.7,
+                  vLineWidth: () => 0.7,
+                  hLineColor: () => "#000000",
+                  vLineColor: () => "#000000",
+                  paddingLeft: () => 2,
+                  paddingRight: () => 2,
+                  paddingTop: () => 2,
+                  paddingBottom: () => 2,
+                },
+              },
               centered(site, {
                 bold: true,
-                fontSize: 10,
-                color: "#1d4e89",
-                margin: [12, 2, 12, 4],
+                fontSize: 7.5,
+                color: "#000000",
+                margin: [0, 3, 0, 1],
               }),
+              centered(
+                "Увійдіть на сайті за логіном і паролем, дочекайтеся інструктора. Картку нікому не показуйте.",
+                { fontSize: 6, color: "#555555", lineHeight: 1.2 }
+              ),
             ],
-          },
-        ],
-        [
-          {
-            stack: [
-              { text: "Вказівки", fontSize: 8, color: "#667085", margin: [12, 2, 12, 3] },
-              {
-                text: "1. Відкрийте адресу сайту в браузері.\n2. Введіть логін і пароль та натисніть «Увійти».\n3. Дочекайтеся вказівок інструктора.\n4. Не повідомляйте логін і пароль іншим.",
-                fontSize: 8.5,
-                color: "#1d2939",
-                lineHeight: 1.25,
-                margin: [12, 0, 12, 11],
-              },
-            ],
+            margin: [6, 5, 6, 5],
           },
         ],
       ],
     },
     layout: {
-      hLineWidth: (i, node) => (i === 0 || i === node.table.body.length ? 1.25 : 0),
-      vLineWidth: () => 1.25,
-      hLineColor: () => "#1d4e89",
-      vLineColor: () => "#1d4e89",
+      hLineWidth: () => 0.8,
+      vLineWidth: () => 0.8,
+      hLineColor: () => "#000000",
+      vLineColor: () => "#000000",
+      hLineStyle: () => ({ dash: { length: 5, space: 3 } }),
+      vLineStyle: () => ({ dash: { length: 5, space: 3 } }),
       paddingLeft: () => 0,
       paddingRight: () => 0,
       paddingTop: () => 0,
