@@ -1880,10 +1880,20 @@ const STUDENT_ELECTIVES = [
 let studentAccountDialog = null;
 
 /** row = null — новий учень; інакше редагування наявного. */
+function generateStudentPassword(length = 10) {
+  // той самий алфавіт, що й на сервері: без схожих символів (0/o, 1/l/i)
+  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let s = "";
+  for (let i = 0; i < length; i += 1) s += chars[bytes[i] % chars.length];
+  return s;
+}
+
 function openStudentAccountDialog(row) {
   if (!studentAccountDialog) {
     studentAccountDialog = document.createElement("dialog");
-    studentAccountDialog.className = "admin-dialog";
+    studentAccountDialog.className = "admin-dialog acc-dialog";
     document.body.appendChild(studentAccountDialog);
   }
   const dlg = studentAccountDialog;
@@ -1893,47 +1903,122 @@ function openStudentAccountDialog(row) {
   const currentSlug = isEdit
     ? row.electiveSlug || (STUDENT_ELECTIVES.find(([, label]) => label === row.electiveSubject) || [])[0] || ""
     : "";
-  const options = STUDENT_ELECTIVES.map(
+  const chips = STUDENT_ELECTIVES.map(
     ([slug, label]) =>
-      `<option value="${slug}" ${currentSlug === slug ? "selected" : ""}>${escapeCell(label)}</option>`
+      `<label class="acc-chip"><input type="radio" name="electiveSubject" value="${slug}" required ${
+        currentSlug === slug ? "checked" : ""
+      } /><span>${escapeCell(label)}</span></label>`
   ).join("");
+  const autoHint = isEdit ? "" : 'placeholder="Автоматично"';
   dlg.innerHTML = `
-    <form class="dialog-body" autocomplete="off">
-      <h3>${isEdit ? "Редагувати учня" : "Новий учень"}</h3>
-      <label class="dialog-field">Прізвище та ім'я
-        <input type="text" name="fullName" maxlength="120" required value="${isEdit ? val(row.fullName) : ""}" />
-      </label>
-      <label class="dialog-field">Клас
-        <input type="text" name="className" maxlength="20" required placeholder="напр. 11-А" value="${isEdit ? val(row.className) : ""}" />
-      </label>
-      <label class="dialog-field">Предмет за вибором
-        <select name="electiveSubject" required>
-          <option value="" ${currentSlug ? "" : "selected"} disabled>Оберіть предмет</option>
-          ${options}
-        </select>
-      </label>
-      <label class="dialog-field">Логін
-        <input type="text" name="login" maxlength="40" autocomplete="off" spellcheck="false"
-          ${isEdit ? "required" : 'placeholder="Порожньо — згенерувати автоматично"'} value="${isEdit ? val(row.login) : ""}" />
-      </label>
-      <label class="dialog-field">Пароль
-        <input type="text" name="password" maxlength="64" autocomplete="off" spellcheck="false"
-          ${isEdit ? "required" : 'placeholder="Порожньо — згенерувати автоматично"'} value="${isEdit ? val(row.password) : ""}" />
-      </label>
-      <p class="dialog-error" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn-admin secondary" data-act="cancel">Скасувати</button>
-        <button type="submit" class="btn-admin">${isEdit ? "Зберегти" : "Створити"}</button>
+    <form class="acc-form" autocomplete="off" novalidate>
+      <header class="acc-head">
+        <span class="avatar acc-avatar" aria-hidden="true">?</span>
+        <div class="acc-head-text">
+          <h3>${isEdit ? "Редагування учня" : "Новий учень"}</h3>
+          <p>${isEdit ? "Зміни набудуть чинності одразу після збереження" : "Обліковий запис для входу в тестування"}</p>
+        </div>
+        <button type="button" class="acc-close" data-act="cancel" aria-label="Закрити">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="acc-body">
+        <div class="acc-grid">
+          <label class="acc-field acc-field--wide">
+            <span class="acc-label">Прізвище та ім'я</span>
+            <input type="text" name="fullName" maxlength="120" required placeholder="Шевченко Тарас" value="${
+              isEdit ? val(row.fullName) : ""
+            }" />
+          </label>
+          <label class="acc-field">
+            <span class="acc-label">Клас</span>
+            <input type="text" name="className" maxlength="20" required placeholder="11-А" value="${
+              isEdit ? val(row.className) : ""
+            }" />
+          </label>
+        </div>
+
+        <fieldset class="acc-fieldset">
+          <legend class="acc-label">Предмет за вибором</legend>
+          <div class="acc-chips">${chips}</div>
+        </fieldset>
+
+        <div class="acc-cred">
+          <div class="acc-cred-title">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Дані для входу
+          </div>
+          <div class="acc-grid acc-grid--even">
+            <label class="acc-field">
+              <span class="acc-label">Логін</span>
+              <input type="text" name="login" class="acc-mono" maxlength="40" autocomplete="off" spellcheck="false" ${autoHint} value="${
+                isEdit ? val(row.login) : ""
+              }" />
+            </label>
+            <label class="acc-field">
+              <span class="acc-label">Пароль</span>
+              <span class="acc-input-wrap">
+                <input type="text" name="password" class="acc-mono" maxlength="64" autocomplete="off" spellcheck="false" ${autoHint} value="${
+                  isEdit ? val(row.password) : ""
+                }" />
+                <button type="button" class="acc-gen" data-act="gen" title="Згенерувати новий пароль" aria-label="Згенерувати новий пароль">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </span>
+            </label>
+          </div>
+          ${isEdit ? "" : '<p class="acc-hint">Порожні поля буде заповнено автоматично: логін виду u00001 і випадковий пароль.</p>'}
+        </div>
       </div>
+
+      <footer class="acc-foot">
+        <p class="acc-error" role="alert"></p>
+        <button type="button" class="btn-admin secondary" data-act="cancel">Скасувати</button>
+        <button type="submit" class="btn-admin">${isEdit ? "Зберегти зміни" : "Створити учня"}</button>
+      </footer>
     </form>`;
+
   const form = dlg.querySelector("form");
-  const errEl = dlg.querySelector(".dialog-error");
+  const errEl = dlg.querySelector(".acc-error");
   const submitBtn = dlg.querySelector('button[type="submit"]');
-  dlg.querySelector('[data-act="cancel"]').onclick = () => dlg.close();
+  const avatarEl = dlg.querySelector(".acc-avatar");
+  const nameInput = form.elements.fullName;
+
+  const refreshAvatar = () => {
+    const name = nameInput.value.trim();
+    avatarEl.textContent = name ? initials(name) : "?";
+    avatarEl.style.setProperty("--h", String(name ? avatarHue(name) : 235));
+  };
+  refreshAvatar();
+  nameInput.addEventListener("input", refreshAvatar);
+
+  form.addEventListener("input", (e) => {
+    errEl.textContent = "";
+    e.target.closest(".acc-field, .acc-fieldset")?.classList.remove("is-invalid");
+  });
+  dlg.querySelectorAll('[data-act="cancel"]').forEach((b) => (b.onclick = () => dlg.close()));
+  dlg.querySelector('[data-act="gen"]').onclick = () => {
+    form.elements.password.value = generateStudentPassword(10);
+    form.elements.password.closest(".acc-field").classList.remove("is-invalid");
+    errEl.textContent = "";
+  };
+
+  /** Підсвічує поле з помилкою і показує текст біля кнопок. */
+  const fail = (fieldName, message) => {
+    errEl.textContent = message;
+    const el = fieldName && form.elements[fieldName];
+    const node = el && (el.length && !el.tagName ? el[0] : el);
+    if (node) {
+      node.closest(".acc-field, .acc-fieldset")?.classList.add("is-invalid");
+      node.focus();
+    }
+  };
+
   form.onsubmit = async (e) => {
     e.preventDefault();
     errEl.textContent = "";
-    submitBtn.disabled = true;
+    form.querySelectorAll(".is-invalid").forEach((n) => n.classList.remove("is-invalid"));
     const fd = new FormData(form);
     const body = {
       fullName: String(fd.get("fullName") || "").trim(),
@@ -1942,6 +2027,13 @@ function openStudentAccountDialog(row) {
       login: String(fd.get("login") || "").trim(),
       password: String(fd.get("password") || ""),
     };
+    if (!body.fullName) return fail("fullName", "Вкажіть прізвище та ім'я");
+    if (!body.className) return fail("className", "Вкажіть клас");
+    if (!body.electiveSubject) return fail("electiveSubject", "Оберіть предмет за вибором");
+    if (isEdit && !body.login) return fail("login", "Вкажіть логін");
+    if (isEdit && !body.password) return fail("password", "Вкажіть пароль");
+
+    submitBtn.disabled = true;
     try {
       const url = isEdit ? `/admin/students/${encodeURIComponent(row.id)}` : withPeriod("/admin/students");
       const res = await fetch(url, {
@@ -1955,13 +2047,14 @@ function openStudentAccountDialog(row) {
       await loadPeriods();
       reloadForPeriod();
     } catch (err) {
-      errEl.textContent = String(err.message || err);
+      const msg = String(err.message || err);
+      fail(/логін/i.test(msg) ? "login" : /парол/i.test(msg) ? "password" : "", msg);
     } finally {
       submitBtn.disabled = false;
     }
   };
   dlg.showModal();
-  form.elements.fullName.focus();
+  nameInput.focus();
 }
 
 async function deleteStudentAccount(id, btn) {

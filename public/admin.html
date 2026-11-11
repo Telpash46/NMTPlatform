@@ -2088,8 +2088,90 @@
       height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
       background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem;
     }
-    .dialog-error { margin: 0; color: var(--danger); font-size: 0.88rem; font-weight: 600; }
-    .dialog-error:empty { display: none; }
+
+    /* форма створення / редагування учня */
+    dialog.admin-dialog.acc-dialog { width: min(560px, calc(100vw - 24px)); overflow: hidden; border-radius: 22px; }
+    dialog.acc-dialog[open] { animation: acc-in 0.18s ease-out; }
+    @keyframes acc-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+    .acc-form { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+    .acc-head {
+      display: flex; align-items: center; gap: 14px; padding: 20px 22px;
+      background: linear-gradient(135deg, var(--primary-soft) 0%, transparent 75%);
+      border-bottom: 1px solid var(--border);
+    }
+    .acc-avatar { width: 52px; height: 52px; font-size: 1.05rem; font-weight: 800; transition: background-color 0.2s ease, color 0.2s ease; }
+    .acc-head-text { flex: 1; min-width: 0; }
+    .acc-head-text h3 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
+    .acc-head-text p { margin: 3px 0 0; font-size: 0.84rem; color: var(--text-muted); }
+    .acc-close {
+      flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid transparent;
+      background: transparent; color: var(--text-muted); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .acc-close:hover { background: var(--surface-3); color: var(--text); }
+    .acc-close svg, .acc-gen svg, .acc-cred-title svg {
+      width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .acc-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+    .acc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 14px; }
+    .acc-grid--even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .acc-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+    .acc-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .acc-label {
+      padding: 0; font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);
+    }
+    .acc-fieldset .acc-label { margin-bottom: 8px; }
+    .acc-form input[type="text"] {
+      width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 12px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.95rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .acc-form input[type="text"]::placeholder { color: var(--text-muted); opacity: 0.7; }
+    .acc-form input[type="text"]:hover { border-color: var(--primary); }
+    .acc-form input[type="text"]:focus { outline: none; border-color: var(--primary); box-shadow: var(--focus-ring); }
+    .acc-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; letter-spacing: 0.02em; }
+    .acc-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .acc-chip { position: relative; cursor: pointer; }
+    .acc-chip input { position: absolute; opacity: 0; pointer-events: none; }
+    .acc-chip span {
+      display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      font-size: 0.88rem; font-weight: 600; user-select: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .acc-chip:hover span { border-color: var(--primary); }
+    .acc-chip input:checked + span { background: var(--btn-grad); border-color: transparent; color: #fff; box-shadow: var(--shadow-sm); }
+    .acc-chip input:focus-visible + span { box-shadow: var(--focus-ring); }
+    .acc-cred {
+      display: flex; flex-direction: column; gap: 12px; padding: 16px;
+      border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2);
+    }
+    .acc-cred-title { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 800; }
+    .acc-cred-title svg { color: var(--primary); }
+    .acc-input-wrap { position: relative; display: block; }
+    .acc-input-wrap input[type="text"] { padding-right: 46px; }
+    .acc-gen {
+      position: absolute; top: 5px; right: 5px; width: 34px; height: 34px; border: 0; border-radius: 9px;
+      background: var(--primary-soft); color: var(--primary); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 0.25s ease, box-shadow 0.15s ease;
+    }
+    .acc-gen:hover { box-shadow: 0 0 0 2px var(--primary-soft); }
+    .acc-gen:active { transform: rotate(180deg); }
+    .acc-hint { margin: 0; font-size: 0.8rem; color: var(--text-muted); line-height: 1.45; }
+    .acc-field.is-invalid input[type="text"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+    .acc-fieldset.is-invalid .acc-chip span { border-color: var(--danger); }
+    .acc-foot {
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
+      padding: 14px 22px; border-top: 1px solid var(--border); background: var(--surface-2);
+    }
+    .acc-foot .btn-admin { height: 42px; padding: 0 18px; }
+    .acc-error { flex: 1 1 180px; margin: 0; color: var(--danger); font-size: 0.86rem; font-weight: 700; line-height: 1.35; }
+    @media (max-width: 520px) {
+      .acc-grid, .acc-grid--even { grid-template-columns: 1fr; }
+      .acc-foot .btn-admin { flex: 1 1 auto; }
+    }
     .dialog-check { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; }
     .dialog-check input { width: 17px; height: 17px; accent-color: var(--primary); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
@@ -3209,7 +3291,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261111-students"></script>
+  <script defer src="/admin.js?v=20261111-students2"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>
