@@ -2890,21 +2890,20 @@ var studentId;
         if (!cheatSignalCtx) cheatSignalCtx = new Ctx();
         const ctx = cheatSignalCtx;
         if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-        const BEEP = 0.16;
-        const GAP = 0.09;
+        const BEEP = 0.24;
+        const GAP = 0.08;
         const COUNT = 3;
         const t0 = ctx.currentTime + 0.03;
         for (let i = 0; i < COUNT; i++) {
           const start = t0 + i * (BEEP + GAP);
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = "square";
-          osc.frequency.value = 988;
-          /* короткі наростання/спад, щоб не було клацання */
-          gain.gain.setValueAtTime(0, start);
-          gain.gain.linearRampToValueAtTime(0.25, start + 0.01);
-          gain.gain.setValueAtTime(0.25, start + BEEP - 0.02);
-          gain.gain.linearRampToValueAtTime(0, start + BEEP);
+          /* м'який тон: синусоїда, плавне наростання і затухання, без різких країв */
+          osc.type = "sine";
+          osc.frequency.value = 660;
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.linearRampToValueAtTime(0.22, start + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + BEEP);
           osc.connect(gain).connect(ctx.destination);
           osc.start(start);
           osc.stop(start + BEEP + 0.01);
@@ -4390,29 +4389,6 @@ var studentId;
 
   /* ---------- finish (модалки блок 1 / блок 2 / результати) ---------- */
 
-  const FULLSCREEN_WARNING_AUDIO_URL = "/audio/ivan-liulenov-damnitskyi_bXjsJjuV.mp3";
-  let fullscreenWarningAudioEl = null;
-
-  function playFullscreenWarningSound() {
-    try {
-      if (!fullscreenWarningAudioEl) {
-        fullscreenWarningAudioEl = new Audio(FULLSCREEN_WARNING_AUDIO_URL);
-        fullscreenWarningAudioEl.preload = "auto";
-      }
-      fullscreenWarningAudioEl.currentTime = 0;
-      const p = fullscreenWarningAudioEl.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch (_) {}
-  }
-
-  function stopFullscreenWarningSound() {
-    try {
-      if (!fullscreenWarningAudioEl) return;
-      fullscreenWarningAudioEl.pause();
-      fullscreenWarningAudioEl.currentTime = 0;
-    } catch (_) {}
-  }
-
   function isFinishModalVisible(modalId) {
     const el = document.getElementById(modalId);
     return Boolean(el && !el.classList.contains("hidden"));
@@ -4421,10 +4397,6 @@ var studentId;
   function showFinishModal(id, show) {
     const el = document.getElementById(id);
     if (!el) return;
-    if (id === "modalFullscreenWarning") {
-      if (show) playFullscreenWarningSound();
-      else stopFullscreenWarningSound();
-    }
     el.classList.toggle("hidden", !show);
     const anyOpen =
       isFinishModalVisible("modalFinishBlock1") ||
@@ -4447,7 +4419,6 @@ var studentId;
       if (el) el.classList.add("hidden");
     });
     document.body.classList.remove("test-modal-open");
-    stopFullscreenWarningSound();
   }
 
   /** Незбережені / порожні відповіді: { "Українська мова": [3,4,5], ... } */
