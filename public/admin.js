@@ -3786,7 +3786,7 @@ const AM_MARKS = {
   "-": ["none", "—", "без відповіді"],
 };
 
-// Журнал: рядок на учня, колонка на предмет, плитка на питання (кольори як у матриці в деталях результату)
+// Журнал: на кожного учня — матриця відповідей, як у деталях результату
 const AJ_GROUPS = [
   ["ukr_language", "Українська мова"],
   ["math", "Математика"],
@@ -3801,30 +3801,52 @@ function journalSubject(session, key) {
 function renderActiveJournalHead() {
   const head = document.getElementById("activeHeadNew");
   if (!head || head.childElementCount) return;
-  const subjects = AJ_GROUPS.map(([, name]) => `<th class="aj-group">${name}</th>`).join("");
   const data = ["Клас", "ПК", "Блок", "Прогрес", "Минуло часу", "Статус", "Дія"].map((t) => `<th>${t}</th>`).join("");
-  head.innerHTML = `<tr><th class="aj-name">ПІБ</th>${subjects}${data}</tr>`;
+  head.innerHTML = `<tr><th class="aj-name">ПІБ</th><th>Відповіді за предметами</th>${data}</tr>`;
 }
 
-/** Клітинка предмета: лічильник правильних і плитки питань, що переносяться на наступні рядки. */
-function journalSubjectCell(session, key) {
-  const subj = journalSubject(session, key);
-  if (!subj) return `<td class="aj-subj-cell">—</td>`;
-  const nums = Array.isArray(subj.numbers) ? subj.numbers : [];
-  const name = escapeCell(subj.name || "");
-  const tiles = String(subj.marks || "")
-    .split("")
-    .map((ch, i) => {
-      const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
-      return `<span class="aj-c aj-${cls}" title="${name} № ${nums[i] || i + 1} — ${text}">${sym}</span>`;
+/** Матриця відповідей учня, як у деталях результату: рядок — номер питання, колонка — предмет. */
+function journalMatrix(session) {
+  const subjects = AJ_GROUPS.map(([key, title]) => {
+    const subj = journalSubject(session, key);
+    return {
+      name: subj && subj.name ? subj.name : title,
+      marks: String((subj && subj.marks) || "").split(""),
+      numbers: subj && Array.isArray(subj.numbers) ? subj.numbers : [],
+      correct: Number(subj && subj.correct) || 0,
+      total: Number(subj && subj.total) || 0,
+    };
+  });
+  const head = subjects
+    .map((s) => {
+      const ratio = s.total ? s.correct / s.total : 0;
+      return `<th class="mx-subj">
+        <div class="mx-subj-name">${escapeCell(s.name)}</div>
+        <div class="mx-subj-score"><b>${s.correct}</b> / ${s.total}</div>
+        <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
+      </th>`;
     })
     .join("");
-  return `<td class="aj-subj-cell">
-    <div class="aj-score">${key === "elective" ? `<span class="aj-subj">${name}</span>` : ""}<b>${
-    Number(subj.correct) || 0
-  }</b> / ${Number(subj.total) || 0}</div>
-    <div class="aj-grid">${tiles}</div>
-  </td>`;
+  const maxRows = Math.max(0, ...subjects.map((s) => s.marks.length));
+  let body = "";
+  for (let i = 0; i < maxRows; i += 1) {
+    body += `<tr><td class="mx-num">${i + 1}</td>`;
+    subjects.forEach((s) => {
+      const ch = s.marks[i];
+      if (ch === undefined) {
+        body += `<td class="mx-empty"></td>`;
+        return;
+      }
+      const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
+      body += `<td class="res-cell res-${cls}" title="${escapeCell(s.name)} № ${s.numbers[i] || i + 1} — ${text}">${sym}</td>`;
+    });
+    body += "</tr>";
+  }
+  if (!maxRows) body = `<tr><td colspan="${subjects.length + 1}" class="qempty">Немає питань</td></tr>`;
+  return `<table class="matrix-table">
+    <thead><tr><th class="mx-num-h">№</th>${head}</tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
 }
 
 function buildActiveRow(session) {
@@ -3858,9 +3880,10 @@ function buildActiveRow(session) {
     )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>`;
 
     if (!activeViewOld) {
+      tr.className = "aj-row";
       tr.innerHTML = `
-        <td class="aj-name"><strong>${escapeCell(session.fullName)}</strong><div class="aj-login">${escapeCell(session.login)}</div></td>
-        ${AJ_GROUPS.map(([key]) => journalSubjectCell(session, key)).join("")}
+        <td class="aj-name"><div class="aj-stick"><strong>${escapeCell(session.fullName)}</strong><div class="aj-login">${escapeCell(session.login)}</div></div></td>
+        <td class="aj-matrix">${journalMatrix(session)}</td>
         <td>${escapeCell(session.className)}</td>
         <td class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</td>
         <td class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
