@@ -1428,11 +1428,56 @@ async function loadExamGate() {
     if (examOpenBtn) examOpenBtn.disabled = !!open;
     if (examCloseBtn) examCloseBtn.disabled = !open;
     if (data.success) renderStudentVariant(data.studentVariant);
+    if (data.success) renderExamCodes(data);
   } catch (e) {
     console.error(e);
     examGateStatus.textContent = "Не вдалося отримати статус.";
   }
 }
+
+/* --- Коди доступу до етапів --- */
+const examCodesForm = document.getElementById("examCodesForm");
+const stage1CodeInput = document.getElementById("stage1CodeInput");
+const stage2CodeInput = document.getElementById("stage2CodeInput");
+const examCodesSaveBtn = document.getElementById("examCodesSaveBtn");
+const examCodesStatus = document.getElementById("examCodesStatus");
+let examCodesDirty = false;
+
+function renderExamCodes(data) {
+  // loadExamGate викликається повторно — не затираємо те, що адміністратор зараз набирає
+  if (!stage1CodeInput || !stage2CodeInput || examCodesDirty) return;
+  if (typeof data.stage1Code === "string") stage1CodeInput.value = data.stage1Code;
+  if (typeof data.stage2Code === "string") stage2CodeInput.value = data.stage2Code;
+}
+
+examCodesForm?.addEventListener("input", () => {
+  examCodesDirty = true;
+  if (examCodesStatus) examCodesStatus.textContent = "";
+});
+
+examCodesForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const stage1Code = stage1CodeInput.value.trim();
+  const stage2Code = stage2CodeInput.value.trim();
+  examCodesSaveBtn.disabled = true;
+  try {
+    const res = await fetch("/admin/exam-codes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stage1Code, stage2Code }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося зберегти коди");
+    examCodesDirty = false;
+    renderExamCodes(data);
+    examCodesStatus.textContent = "Коди збережено.";
+  } catch (err) {
+    console.error(err);
+    examCodesStatus.textContent = err.message || "Не вдалося зберегти коди";
+  } finally {
+    examCodesSaveBtn.disabled = false;
+  }
+});
 
 /* --- Варіант, у який входять учні (обирає лише адміністратор) --- */
 const studentVariantBox = document.getElementById("studentVariantBtns");

@@ -1,8 +1,39 @@
 const ExamSettings = require("../models/ExamSettings");
 const { normalizeVariantNumber } = require("./variants");
 
-const STAGE1_ACCESS_CODE = String(process.env.NMT_STAGE1_CODE || "79256").trim();
-const STAGE2_ACCESS_CODE = String(process.env.NMT_STAGE2_CODE || "28047").trim();
+/** Типові коди: діють, доки адміністратор не задасть свої в «Доступ учнів». */
+const DEFAULT_STAGE1_CODE = String(process.env.NMT_STAGE1_CODE || "79256").trim();
+const DEFAULT_STAGE2_CODE = String(process.env.NMT_STAGE2_CODE || "28047").trim();
+
+const ACCESS_CODE_RE = /^[A-Za-z0-9]{4,20}$/;
+
+function isValidAccessCode(code) {
+  return typeof code === "string" && ACCESS_CODE_RE.test(code);
+}
+
+/** Чинні коди етапів: з бази (задані в адмінці), інакше типові. */
+async function getAccessCodes() {
+  const doc = await ExamSettings.findById("singleton").lean();
+  const s1 = String((doc && doc.stage1Code) || "").trim();
+  const s2 = String((doc && doc.stage2Code) || "").trim();
+  return {
+    stage1Code: s1 || DEFAULT_STAGE1_CODE,
+    stage2Code: s2 || DEFAULT_STAGE2_CODE,
+  };
+}
+
+/** Змінює лише передані коди (значення вже перевірені isValidAccessCode). */
+async function setAccessCodes({ stage1Code, stage2Code }) {
+  const set = {};
+  if (stage1Code !== undefined) set.stage1Code = stage1Code;
+  if (stage2Code !== undefined) set.stage2Code = stage2Code;
+  if (!Object.keys(set).length) return;
+  await ExamSettings.findOneAndUpdate(
+    { _id: "singleton" },
+    { $set: set },
+    { upsert: true, setDefaultsOnInsert: true }
+  );
+}
 
 async function getTestingOpen() {
   const doc = await ExamSettings.findById("singleton").lean();
@@ -36,6 +67,7 @@ module.exports = {
   setTestingOpen,
   getStudentVariant,
   setStudentVariant,
-  STAGE1_ACCESS_CODE,
-  STAGE2_ACCESS_CODE,
+  getAccessCodes,
+  setAccessCodes,
+  isValidAccessCode,
 };

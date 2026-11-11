@@ -7,6 +7,9 @@ const examSettingsSchema = new mongoose.Schema(
     testingOpen: { type: Boolean, default: false },
     /** Варіант бланка для учнів: обирає адміністратор у «Доступ учнів», учень змінити не може. */
     studentVariant: { type: Number, min: 1, max: 999, default: 1 },
+    /** Коди доступу до етапів; порожньо — діє значення з env / типове (див. helpers/examAccess). */
+    stage1Code: { type: String, default: "" },
+    stage2Code: { type: String, default: "" },
   },
   { collection: "examsettings" }
 );

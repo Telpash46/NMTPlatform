@@ -11,8 +11,7 @@ const { isServiceAccountUser } = require("../helpers/accountFlags");
 const {
   getTestingOpen,
   getStudentVariant,
-  STAGE1_ACCESS_CODE,
-  STAGE2_ACCESS_CODE,
+  getAccessCodes,
 } = require("../helpers/examAccess");
 const {
   historySingleChoiceEqual,
@@ -727,7 +726,8 @@ exports.startSession = async (req, res) => {
           message: "Тестування зараз закрито. Очікуйте вказівок адміністратора.",
         });
       }
-      if (accessCode !== STAGE1_ACCESS_CODE) {
+      const { stage1Code } = await getAccessCodes();
+      if (accessCode !== stage1Code) {
         return res.status(400).json({
           success: false,
           message: "Невірний код доступу до першого етапу.",
@@ -1024,7 +1024,8 @@ exports.startBlock2 = async (req, res) => {
       return res.status(404).json({ success: false });
     }
 
-    if (accessCode !== STAGE2_ACCESS_CODE) {
+    const { stage2Code } = await getAccessCodes();
+    if (accessCode !== stage2Code) {
       return res.status(400).json({
         success: false,
         message: "Невірний код доступу до другого етапу.",

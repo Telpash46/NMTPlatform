@@ -13,7 +13,15 @@ const {
 } = require("../helpers/subjectSlugs");
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
 const ExamSettings = require("../models/ExamSettings");
-const { getTestingOpen, setTestingOpen, getStudentVariant, setStudentVariant } = require("../helpers/examAccess");
+const {
+  getTestingOpen,
+  setTestingOpen,
+  getStudentVariant,
+  setStudentVariant,
+  getAccessCodes,
+  setAccessCodes,
+  isValidAccessCode,
+} = require("../helpers/examAccess");
 const { normalizeVariantNumber, isValidVariantNumber, isBuiltinVariant } = require("../helpers/variants");
 const { periodFromReq, getCurrentPeriodId, ensureDefaultPeriod } = require("../helpers/periods");
 const Period = require("../models/Period");
@@ -1489,6 +1497,7 @@ exports.getExamSettings = async (_req, res) => {
       success: true,
       testingOpen: !!doc.testingOpen,
       studentVariant: normalizeVariantNumber(doc.studentVariant),
+      ...(await getAccessCodes()),
     });
   } catch (err) {
     console.error("[getExamSettings]", err);
@@ -1537,6 +1546,37 @@ exports.postExamSettings = async (req, res) => {
     });
   } catch (err) {
     console.error("[postExamSettings]", err);
+    res.status(500).json({ success: false });
+  }
+};
+
+/** POST /admin/exam-codes — body: { stage1Code?: string, stage2Code?: string } (змінюється лише передане) */
+exports.postExamCodes = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const update = {};
+    for (const key of ["stage1Code", "stage2Code"]) {
+      if (body[key] === undefined || body[key] === null) continue;
+      const code = String(body[key]).trim();
+      if (!isValidAccessCode(code)) {
+        return res.status(400).json({
+          success: false,
+          message: "Код має містити від 4 до 20 латинських літер або цифр, без пробілів",
+        });
+      }
+      update[key] = code;
+    }
+    if (!Object.keys(update).length) {
+      return res.status(400).json({ success: false, message: "Вкажіть хоча б один код" });
+    }
+    const merged = { ...(await getAccessCodes()), ...update };
+    if (merged.stage1Code === merged.stage2Code) {
+      return res.status(400).json({ success: false, message: "Коди першого і другого етапів мають відрізнятися" });
+    }
+    await setAccessCodes(update);
+    res.json({ success: true, ...(await getAccessCodes()) });
+  } catch (err) {
+    console.error("[postExamCodes]", err);
     res.status(500).json({ success: false });
   }
 };

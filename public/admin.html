@@ -1978,6 +1978,13 @@
     }
     #splitStatus { white-space: pre-line; line-height: 1.6; }
 
+    .exam-codes { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 10px; }
+    .exam-codes label { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+    .exam-codes input {
+      width: 180px; height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; font-weight: 700; letter-spacing: 0.08em;
+    }
+
     /* ===== Таблиці: нове оформлення, кнопки, адаптивність ===== */
     .col-check { width: 36px; padding-right: 0 !important; }
     .col-check input, .row-check, .row-check-all {
@@ -2779,6 +2786,24 @@
             </div>
             <p id="studentVariantStatus" class="card-desc" role="status"></p>
           </div>
+
+          <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-strong);">
+            <h3 class="card-title" style="font-size: 1rem;">Коди доступу до етапів</h3>
+            <p class="card-desc">
+              Код першого етапу учень вводить перед початком тесту, код другого — після перерви.
+              Зміна діє одразу: учні, які ще не ввели код, мають використовувати новий.
+            </p>
+            <form id="examCodesForm" class="exam-codes" autocomplete="off">
+              <label>Код 1-го етапу
+                <input type="text" id="stage1CodeInput" maxlength="20" autocomplete="off" spellcheck="false" required />
+              </label>
+              <label>Код 2-го етапу
+                <input type="text" id="stage2CodeInput" maxlength="20" autocomplete="off" spellcheck="false" required />
+              </label>
+              <button type="submit" id="examCodesSaveBtn" class="btn-admin">Зберегти коди</button>
+            </form>
+            <p id="examCodesStatus" class="card-desc" role="status"></p>
+          </div>
         </div>
       </section>
 
@@ -3181,7 +3206,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261110-builder"></script>
+  <script defer src="/admin.js?v=20261111-codes"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

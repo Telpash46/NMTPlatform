@@ -30,6 +30,7 @@ const {
   exportResultsXlsx,
   getExamSettings,
   postExamSettings,
+  postExamCodes,
   getExamStatusPublic,
   getAdminActiveSessions,
   adminFinishActiveSession,
@@ -102,6 +103,7 @@ router.get("/admin/export/results.xlsx", exportResultsXlsx);
 router.get("/admin/export/answers.xlsx", exportAnswersXlsx);
 router.get("/admin/exam-settings", getExamSettings);
 router.post("/admin/exam-settings", postExamSettings);
+router.post("/admin/exam-codes", postExamCodes);
 router.post("/admin/set-timer", adminSetTimer);
 
 // «Створення тестів»: варіанти та питання, створені вручну в адмінці
