@@ -3410,11 +3410,9 @@ function applyProgressEvent(p, isNew) {
 }
 
 function removeActiveRow(sessionId) {
-  const row = activeSessionsBody && activeSessionsBody.querySelector(`tr[data-sid="${CSS.escape(sessionId)}"]`);
-  if (row) {
-    row.classList.add("row-leave");
-    setTimeout(() => row.remove(), 350);
-  }
+  const rows = activeRowsOf(sessionId);
+  rows.forEach((row) => row.classList.add("row-leave"));
+  if (rows.length) setTimeout(() => rows.forEach((row) => row.remove()), 350);
   activeSessions = activeSessions.filter((s) => String(s.sessionId) !== sessionId);
   if (activeSessionsStatus) {
     activeSessionsStatus.textContent = activeSessions.length
@@ -3786,7 +3784,7 @@ const AM_MARKS = {
   "-": ["none", "—", "без відповіді"],
 };
 
-// Журнал: на кожного учня — матриця відповідей, як у деталях результату
+// Журнал: одна спільна таблиця (№ + предмети); учні йдуть блоками, кожен зі своєю шапкою
 const AJ_GROUPS = [
   ["ukr_language", "Українська мова"],
   ["math", "Математика"],
@@ -3801,12 +3799,13 @@ function journalSubject(session, key) {
 function renderActiveJournalHead() {
   const head = document.getElementById("activeHeadNew");
   if (!head || head.childElementCount) return;
-  const data = ["Клас", "ПК", "Блок", "Прогрес", "Минуло часу", "Статус", "Дія"].map((t) => `<th>${t}</th>`).join("");
-  head.innerHTML = `<tr><th class="aj-name">ПІБ</th><th>Відповіді за предметами</th>${data}</tr>`;
+  const subjects = AJ_GROUPS.map(([, name]) => `<th class="aj-subj-h">${name}</th>`).join("");
+  head.innerHTML = `<tr><th class="aj-num-h">№</th>${subjects}</tr>`;
 }
 
-/** Матриця відповідей учня, як у деталях результату: рядок — номер питання, колонка — предмет. */
-function journalMatrix(session) {
+/** Рядки відповідей одного учня у спільній таблиці: бали за предметами + рядок на кожне питання. */
+function journalAnswerRows(session) {
+  const sid = escapeCell(String(session.sessionId || ""));
   const subjects = AJ_GROUPS.map(([key, title]) => {
     const subj = journalSubject(session, key);
     return {
@@ -3815,38 +3814,41 @@ function journalMatrix(session) {
       numbers: subj && Array.isArray(subj.numbers) ? subj.numbers : [],
       correct: Number(subj && subj.correct) || 0,
       total: Number(subj && subj.total) || 0,
+      has: !!subj,
     };
   });
-  const head = subjects
+  const scores = subjects
     .map((s) => {
+      if (!s.has) return `<td class="aj-score">—</td>`;
       const ratio = s.total ? s.correct / s.total : 0;
-      return `<th class="mx-subj">
-        <div class="mx-subj-name">${escapeCell(s.name)}</div>
-        <div class="mx-subj-score"><b>${s.correct}</b> / ${s.total}</div>
+      return `<td class="aj-score">
+        <div class="aj-score-top"><span class="aj-score-name">${escapeCell(s.name)}</span><span><b>${s.correct}</b> / ${s.total}</span></div>
         <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
-      </th>`;
+      </td>`;
     })
     .join("");
+  let html = `<tr class="aj-scores" data-sid="${sid}"><td class="aj-num"></td>${scores}</tr>`;
   const maxRows = Math.max(0, ...subjects.map((s) => s.marks.length));
-  let body = "";
   for (let i = 0; i < maxRows; i += 1) {
-    body += `<tr><td class="mx-num">${i + 1}</td>`;
+    html += `<tr class="aj-q" data-sid="${sid}"><td class="aj-num">${i + 1}</td>`;
     subjects.forEach((s) => {
       const ch = s.marks[i];
       if (ch === undefined) {
-        body += `<td class="mx-empty"></td>`;
+        html += `<td class="aj-empty"></td>`;
         return;
       }
       const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
-      body += `<td class="res-cell res-${cls}" title="${escapeCell(s.name)} № ${s.numbers[i] || i + 1} — ${text}">${sym}</td>`;
+      html += `<td class="aj-res aj-${cls}" title="${escapeCell(s.name)} № ${s.numbers[i] || i + 1} — ${text}">${sym}</td>`;
     });
-    body += "</tr>";
+    html += "</tr>";
   }
-  if (!maxRows) body = `<tr><td colspan="${subjects.length + 1}" class="qempty">Немає питань</td></tr>`;
-  return `<table class="matrix-table">
-    <thead><tr><th class="mx-num-h">№</th>${head}</tr></thead>
-    <tbody>${body}</tbody>
-  </table>`;
+  return html;
+}
+
+/** Усі рядки учня в таблиці (у новому вигляді їх багато: шапка, бали, питання). */
+function activeRowsOf(sessionId) {
+  if (!activeSessionsBody) return [];
+  return [...activeSessionsBody.querySelectorAll(`tr[data-sid="${CSS.escape(String(sessionId))}"]`)];
 }
 
 function buildActiveRow(session) {
@@ -3880,19 +3882,31 @@ function buildActiveRow(session) {
     )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>`;
 
     if (!activeViewOld) {
-      tr.className = "aj-row";
+      // шапка учня: ПІБ та основні дані одним рядком на всю ширину таблиці
+      tr.className = "aj-student";
       tr.innerHTML = `
-        <td class="aj-name"><div class="aj-stick"><strong>${escapeCell(session.fullName)}</strong><div class="aj-login">${escapeCell(session.login)}</div></div></td>
-        <td class="aj-matrix">${journalMatrix(session)}</td>
-        <td>${escapeCell(session.className)}</td>
-        <td class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</td>
-        <td class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
-        <td class="c-progress">${progressBar}</td>
-        <td class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
-        <td class="c-status">${statusBadge}</td>
-        <td style="text-align:center;">${endBtn}</td>
+        <td colspan="${AJ_GROUPS.length + 1}">
+          <div class="aj-bar">
+            <span class="avatar" style="--h:${avatarHue(session.fullName)}">${escapeCell(initials(session.fullName))}</span>
+            <div class="aj-who">
+              <div class="aj-fio">${escapeCell(session.fullName)}</div>
+              <div class="aj-login">${escapeCell(session.login)} · ${escapeCell(session.className)} клас</div>
+            </div>
+            <span class="aj-chip">ПК <b class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</b></span>
+            <span class="aj-chip">Блок <b class="c-block">${session.currentBlock}</b></span>
+            <span class="aj-chip">⏱ <span class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}">${escapeCell(timeAgo)} тому</span></span>
+            <span class="c-status">${statusBadge}</span>
+            <span class="aj-progress c-progress">${progressBar}</span>
+            ${endBtn}
+          </div>
+        </td>
       `;
-      return tr;
+      const frag = document.createDocumentFragment();
+      frag.appendChild(tr);
+      const tmp = document.createElement("tbody");
+      tmp.innerHTML = journalAnswerRows(session);
+      frag.append(...tmp.children);
+      return frag;
     }
 
     tr.innerHTML = `
@@ -3940,11 +3954,12 @@ function queueActiveMarksRefresh(sessionId) {
       });
       if (activeViewOld) return;
       fetched.forEach((s) => {
-        const old = activeSessionsBody?.querySelector(`tr[data-sid="${CSS.escape(String(s.sessionId))}"]`);
-        if (!old || activeViewOld) return;
+        const old = activeRowsOf(s.sessionId);
+        if (!old.length || activeViewOld) return;
         const fresh = buildActiveRow(s);
-        fresh.classList.add("row-flash");
-        old.replaceWith(fresh);
+        (fresh.firstElementChild || fresh).classList.add("row-flash");
+        old[0].before(fresh);
+        old.forEach((row) => row.remove());
       });
     } catch (e) {
       console.error("Помилка оновлення відповідей:", e);

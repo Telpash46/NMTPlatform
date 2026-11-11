@@ -2617,28 +2617,53 @@
     .dark .am.ok { color: #6ee7a8; background: rgba(52, 211, 153, 0.22); }
     .dark .am.bad { color: #ff9a9a; background: rgba(248, 113, 113, 0.22); }
     .dark .am.part { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
-    #activeSessionsTable.aj > thead th { white-space: nowrap; height: 38px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
-    #activeSessionsTable.aj > tbody > tr > td { vertical-align: top; white-space: nowrap; }
-    #activeSessionsTable.aj > tbody > tr.aj-row > td { background: var(--surface); border-bottom: 3px solid var(--border-strong); }
-    #activeSessionsTable.aj td.aj-name { white-space: normal; min-width: 150px; }
-    #activeSessionsTable.aj .aj-stick { position: sticky; top: 50px; }
-    #activeSessionsTable.aj td.aj-matrix { padding: 0; min-width: 520px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
-    /* вкладена матриця: ті самі класи, що й у деталях результату, але компактніші рядки */
-    #activeSessionsTable .matrix-table { width: 100%; min-width: 520px; }
-    #activeSessionsTable .matrix-table th { white-space: normal; }
-    #activeSessionsTable .matrix-table thead tr:first-child th { top: 38px; padding: 8px 10px; background: var(--surface-2); backdrop-filter: none; }
-    #activeSessionsTable .matrix-table tbody td { background: var(--surface); }
-    #activeSessionsTable .matrix-table tbody td.res-cell,
-    #activeSessionsTable .matrix-table tbody td.mx-num { height: 26px; font-size: 0.95rem; padding: 0; }
-    #activeSessionsTable .matrix-table tbody td.mx-num { font-size: 0.8rem; background: var(--surface-2); }
-    #activeSessionsTable .matrix-table tbody td.mx-empty { background: var(--surface); }
-    #activeSessionsTable .matrix-table tbody td.res-ok { color: #1a7f4b; background: #c9f0d9; }
-    #activeSessionsTable .matrix-table tbody td.res-bad { color: #c62828; background: #ffd3d3; }
-    #activeSessionsTable .matrix-table tbody td.res-part { color: #9a6700; background: #ffe9b0; }
-    #activeSessionsTable .matrix-table tbody td.res-none { color: var(--text-muted); background: var(--surface-3); }
-    .dark #activeSessionsTable .matrix-table tbody td.res-ok { color: #6ee7a8; background: rgba(52, 211, 153, 0.22); }
-    .dark #activeSessionsTable .matrix-table tbody td.res-bad { color: #ff9a9a; background: rgba(248, 113, 113, 0.22); }
-    .dark #activeSessionsTable .matrix-table tbody td.res-part { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
+    /* одна спільна таблиця: № + предмети; блок учня = шапка + бали + рядок на питання */
+    #activeSessionsTable.aj { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+    #activeSessionsTable.aj thead th {
+      height: 40px; box-sizing: border-box; padding: 0 10px; text-align: center; z-index: 5;
+      background: var(--surface-2); backdrop-filter: none; text-transform: none; letter-spacing: 0;
+      font-size: 0.86rem; font-weight: 800; color: var(--text);
+    }
+    #activeSessionsTable.aj th.aj-num-h { width: 58px; color: var(--text-muted); }
+    #activeSessionsTable.aj th.aj-subj-h + th.aj-subj-h, #activeSessionsTable.aj td + td { border-left: 1px solid var(--border); }
+    #activeSessionsTable.aj tbody td { background: var(--surface); }
+    /* шапка учня — чітка межа між блоками, прилипає під заголовком таблиці */
+    #activeSessionsTable.aj tr.aj-student td {
+      position: sticky; top: 40px; z-index: 3; padding: 10px 14px;
+      background: var(--surface-3); border-top: 14px solid var(--bg, var(--surface-2)); border-bottom: 2px solid var(--primary);
+    }
+    #activeSessionsTable.aj tbody tr.aj-student:first-child td { border-top: none; }
+    .aj-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+    .aj-who { min-width: 0; margin-right: 6px; }
+    .aj-fio { font-size: 1.05rem; font-weight: 800; color: var(--text); line-height: 1.2; }
+    .aj-chip {
+      display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;
+    }
+    .aj-chip b { color: var(--text); }
+    .aj-progress { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; }
+    .aj-progress .progress-bar { width: 140px; }
+    #activeSessionsTable.aj td.aj-score { padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border-strong); }
+    #activeSessionsTable.aj tr.aj-scores td.aj-num { background: var(--surface-2); border-bottom: 1px solid var(--border-strong); }
+    .aj-score-top { display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+    .aj-score-top b { color: var(--text); font-size: 0.95rem; }
+    .aj-score-name { font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #activeSessionsTable.aj td.aj-score .bar { height: 5px; }
+    #activeSessionsTable.aj td.aj-num {
+      text-align: center; font-weight: 800; font-size: 0.85rem; color: var(--text-muted);
+      background: var(--surface-2); font-variant-numeric: tabular-nums; padding: 0; vertical-align: middle;
+    }
+    #activeSessionsTable.aj td.aj-res {
+      height: 40px; padding: 0; text-align: center; vertical-align: middle;
+      font-size: 1.6rem; font-weight: 900; line-height: 1; cursor: default;
+    }
+    #activeSessionsTable.aj td.aj-ok { color: #1a7f4b; background: #c9f0d9; }
+    #activeSessionsTable.aj td.aj-bad { color: #c62828; background: #ffd3d3; }
+    #activeSessionsTable.aj td.aj-part { color: #9a6700; background: #ffe9b0; }
+    #activeSessionsTable.aj td.aj-none { color: var(--text-muted); background: var(--surface-3); font-size: 1.2rem; }
+    .dark #activeSessionsTable.aj td.aj-ok { color: #6ee7a8; background: rgba(52, 211, 153, 0.22); }
+    .dark #activeSessionsTable.aj td.aj-bad { color: #ff9a9a; background: rgba(248, 113, 113, 0.22); }
+    .dark #activeSessionsTable.aj td.aj-part { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
     .aj-login { font-size: 0.74rem; color: var(--text-muted); }
     .am-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.78rem; color: var(--text-muted); margin: 0 0 10px; }
     .am-legend > span { display: inline-flex; align-items: center; gap: 5px; }
