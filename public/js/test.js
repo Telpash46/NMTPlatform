@@ -2834,7 +2834,7 @@ var studentId;
     void handleLeftFullscreen();
   }
 
-  const CHEAT_WARNING_TEXT = "Увага! Зафіксовано спробу списування";
+  const CHEAT_WARNING_TEXT = "Увага! Зафіксовано порушення";
 
   /** Голос для озвучки: український, інакше російський (читає український текст розбірливо), інакше типовий. */
   function pickCheatWarningVoice() {
@@ -2843,8 +2843,93 @@ var studentId;
     return byLang("uk") || byLang("ru") || null;
   }
 
-  /** Озвучує попередження про вихід з повноекранного режиму (Web Speech API, без аудіофайлів). */
+  /** Записана фраза; якщо файла немає або він не відтворюється — запасний варіант через синтез мовлення. */
+  /** Змінюйте після перегенерації записів — інакше браузер гратиме стару фразу з кешу. */
+  const CHEAT_WARNING_AUDIO_VERSION = "4";
+  const CHEAT_WARNING_AUDIO_SRC = "/audio/cheat-warning.mp3?v=" + CHEAT_WARNING_AUDIO_VERSION;
+  /** Записи з номером ПК («…Місце номер N») є для N = 1..100: scripts/generate_cheat_warning_audio.py */
+  const CHEAT_WARNING_NUMBERED_MAX = 100;
+
+  /** Файл з номером цього комп'ютера; для нечислових номерів чи поза діапазоном — загальна фраза без номера. */
+  function cheatWarningAudioSrc() {
+    let pc = "";
+    try {
+      pc = String(localStorage.getItem("nmt-computer") || "").trim();
+    } catch (_) {}
+    if (/^\d{1,4}$/.test(pc)) {
+      const n = parseInt(pc, 10);
+      if (n >= 1 && n <= CHEAT_WARNING_NUMBERED_MAX) return `/audio/cheat-warning/${n}.mp3?v=${CHEAT_WARNING_AUDIO_VERSION}`;
+    }
+    return CHEAT_WARNING_AUDIO_SRC;
+  }
+
+  function playCheatAudio(src) {
+    const a = new Audio(src);
+    a.volume = 1;
+    return a.play();
+  }
+
+  /* Підвантажуємо файл заздалегідь, щоб фраза звучала без затримки */
+  try {
+    const warm = new Audio(cheatWarningAudioSrc());
+    warm.preload = "auto";
+    warm.load();
+  } catch (_) {}
+
+  let cheatSignalCtx = null;
+
+  /**
+   * Сигнал уваги перед фразою: три короткі гудки (Web Audio, без файла).
+   * Проміс завершується, коли сигнал відзвучав; якщо звук недоступний — одразу.
+   */
+  function playCheatSignal() {
+    return new Promise((resolve) => {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return resolve();
+        if (!cheatSignalCtx) cheatSignalCtx = new Ctx();
+        const ctx = cheatSignalCtx;
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+        const BEEP = 0.16;
+        const GAP = 0.09;
+        const COUNT = 3;
+        const t0 = ctx.currentTime + 0.03;
+        for (let i = 0; i < COUNT; i++) {
+          const start = t0 + i * (BEEP + GAP);
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "square";
+          osc.frequency.value = 988;
+          /* короткі наростання/спад, щоб не було клацання */
+          gain.gain.setValueAtTime(0, start);
+          gain.gain.linearRampToValueAtTime(0.25, start + 0.01);
+          gain.gain.setValueAtTime(0.25, start + BEEP - 0.02);
+          gain.gain.linearRampToValueAtTime(0, start + BEEP);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + BEEP + 0.01);
+        }
+        setTimeout(resolve, Math.round((0.03 + COUNT * (BEEP + GAP) + 0.1) * 1000));
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  /** Озвучує попередження про вихід з повноекранного режиму: сигнал, потім фраза. */
   function speakCheatWarning() {
+    const src = cheatWarningAudioSrc();
+    playCheatSignal()
+      .then(() => playCheatAudio(src))
+      .catch(() => {
+        if (src === CHEAT_WARNING_AUDIO_SRC) throw new Error("no audio");
+        return playCheatAudio(CHEAT_WARNING_AUDIO_SRC);
+      })
+      .catch(() => speakCheatWarningTts());
+  }
+
+  /** Запасна озвучка через Web Speech API (залежить від голосів, встановлених на комп'ютері). */
+  function speakCheatWarningTts() {
     try {
       const synth = window.speechSynthesis;
       if (!synth || typeof SpeechSynthesisUtterance !== "function") return;
@@ -2854,10 +2939,10 @@ var studentId;
       if (voice) u.voice = voice;
       u.lang = voice ? voice.lang : "uk-UA";
       u.volume = 1;
-      u.rate = 0.95;
+      u.rate = 1.3;
       synth.speak(u);
     } catch (e) {
-      console.error("speakCheatWarning", e);
+      console.error("speakCheatWarningTts", e);
     }
   }
 
