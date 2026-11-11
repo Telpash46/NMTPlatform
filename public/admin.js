@@ -4652,11 +4652,16 @@ function initSidebar() {
   const role = String(user.role || "").trim().toLowerCase();
   const roleLabel = role === "admin" ? "адміністратор" : role;
   const sub = [login && login !== fullName ? login : "", roleLabel].filter(Boolean).join(" · ");
+  // будь-який з елементів може бути прибраний з розмітки — блок не має ламати решту сторінки
   const avatar = document.getElementById("sidebarAccountAvatar");
-  avatar.textContent = initials(fullName);
-  avatar.style.setProperty("--h", avatarHue(fullName));
-  document.getElementById("sidebarAccountName").textContent = fullName;
-  document.getElementById("sidebarAccountSub").textContent = sub;
+  if (avatar) {
+    avatar.textContent = initials(fullName);
+    avatar.style.setProperty("--h", avatarHue(fullName));
+  }
+  const nameEl = document.getElementById("sidebarAccountName");
+  if (nameEl) nameEl.textContent = fullName;
+  const subEl = document.getElementById("sidebarAccountSub");
+  if (subEl) subEl.textContent = sub;
   box.title = `Поточний акаунт: ${fullName}${sub ? " (" + sub + ")" : ""}`;
 })();
 
