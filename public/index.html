@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Вхід | НМТ</title>
   <link rel="stylesheet" href="/style.css?v=20261110-forms" />
+  <style>
+    .google-login { margin-top: 14px; }
+    .google-login.hidden { display: none; }
+    .google-login-sep { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 0.8rem; opacity: 0.65; }
+    .google-login-sep::before, .google-login-sep::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.35; }
+    .google-login-btn { display: flex; justify-content: center; min-height: 44px; }
+  </style>
 </head>
 <body>
   <div class="container">
@@ -112,6 +119,11 @@
               <path d="M13 6l6 6-6 6" />
             </svg>
           </button>
+          <!-- Вхід через Google: з'являється, лише якщо на сервері задано GOOGLE_CLIENT_ID -->
+          <div id="googleLoginBlock" class="google-login hidden">
+            <div class="google-login-sep"><span>або</span></div>
+            <div id="googleLoginBtn" class="google-login-btn"></div>
+          </div>
         </form>
       </div>
     </div>
@@ -147,6 +159,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261110-forms"></script>
+  <script src="/login.js?v=20261111-google"></script>
 </body>
 </html>

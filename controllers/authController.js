@@ -108,3 +108,81 @@ exports.login = async (req, res) => {
     });
   }
 };
+
+// ===== Вхід адміністратора через Google =====
+// Потрібна змінна середовища GOOGLE_CLIENT_ID (OAuth client типу «Web application» у Google Cloud).
+// Без неї кнопка на сторінці входу не показується, а вхід через Google вимкнено.
+function googleClientId() {
+  return String(process.env.GOOGLE_CLIENT_ID || "").trim();
+}
+
+/** GET /auth/google-config — публічні налаштування кнопки (client id не секретний) */
+exports.googleConfig = (req, res) => {
+  const clientId = googleClientId();
+  res.json(clientId ? { enabled: true, clientId } : { enabled: false });
+};
+
+/** Перевіряє ID-токен у Google і повертає його вміст або null. */
+async function verifyGoogleIdToken(idToken, clientId) {
+  const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
+  if (!r.ok) return null;
+  const info = await r.json();
+  const issOk = info.iss === "accounts.google.com" || info.iss === "https://accounts.google.com";
+  const fresh = Number(info.exp) * 1000 > Date.now();
+  const verified = info.email_verified === true || info.email_verified === "true";
+  if (info.aud !== clientId || !issOk || !fresh || !verified || !info.email) return null;
+  return info;
+}
+
+/**
+ * POST /login/google — body: { credential } (ID-токен від кнопки Google).
+ * Пускає лише тих, чий підтверджений e-mail збігається з логіном активного облікового запису не-учня
+ * (адміністратори додаються у розділі «Адміністратори»).
+ */
+exports.loginWithGoogle = async (req, res) => {
+  try {
+    const clientId = googleClientId();
+    if (!clientId) {
+      return res.status(503).json({ success: false, message: "Вхід через Google не налаштовано" });
+    }
+    const credential = String(req.body?.credential || "").trim();
+    if (!credential || credential.length > 4096) {
+      return res.status(400).json({ success: false, message: "Немає даних від Google" });
+    }
+    let info = null;
+    try {
+      info = await verifyGoogleIdToken(credential, clientId);
+    } catch (e) {
+      console.error("[loginWithGoogle] verify failed:", e.message);
+      return res.status(502).json({ success: false, message: "Не вдалося перевірити вхід у Google. Спробуйте ще раз." });
+    }
+    if (!info) {
+      return res.status(401).json({ success: false, message: "Google не підтвердив вхід" });
+    }
+    const email = String(info.email).trim().toLowerCase();
+    const user = await User.findOne({ login: email, isActive: { $ne: false } }).lean();
+    if (!user || !isServiceAccountUser({ login: email, role: user.role })) {
+      return res.status(403).json({
+        success: false,
+        message: `Акаунт ${email} не має доступу до адмін-панелі`,
+      });
+    }
+    res.json({
+      success: true,
+      message: "Логін успішний",
+      user: {
+        id: user._id.toString(),
+        username: email,
+        name: user.name,
+        surname: user.surname || "",
+        class: user.class || "",
+        electiveSubject: "",
+        role: user.role,
+        variant: await getStudentVariant(),
+      },
+    });
+  } catch (err) {
+    console.error("[loginWithGoogle]", err);
+    res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};

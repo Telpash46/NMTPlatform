@@ -37,6 +37,7 @@ function showAdminView(on) {
   adminToggle.textContent = on ? "← Вхід для учнів" : "Вхід для адміністратора";
   message.textContent = "";
   if (on) {
+    initGoogleLogin();
     pcModal?.classList.add("hidden"); // адміну номер комп'ютера не потрібен
     setTimeout(() => document.getElementById("adminUsername").focus(), 50);
   } else if (!getComputerNumber()) {
@@ -79,6 +80,71 @@ adminLoginForm?.addEventListener("submit", async (e) => {
     message.textContent = "Не вдалося виконати вхід";
   }
 });
+
+/* --- Вхід адміністратора через Google (кнопка є, лише коли сервер має GOOGLE_CLIENT_ID) --- */
+let googleLoginStarted = false;
+
+function loadGoogleScript() {
+  return new Promise((resolve, reject) => {
+    if (window.google && window.google.accounts && window.google.accounts.id) return resolve();
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Не вдалося завантажити вхід Google"));
+    document.head.appendChild(s);
+  });
+}
+
+async function onGoogleCredential(resp) {
+  message.textContent = "";
+  try {
+    const response = await fetch("/login/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: resp && resp.credential }),
+    });
+    const data = await response.json();
+    if (data.success && data.user) {
+      clearOldTestSession();
+      localStorage.setItem("user", JSON.stringify(data.user));
+      localStorage.setItem("adminUser", JSON.stringify(data.user));
+      window.location.href = "/admin";
+    } else {
+      message.textContent = data.message || "Не вдалося увійти через Google";
+    }
+  } catch (error) {
+    console.error("Помилка входу через Google:", error);
+    message.textContent = "Не вдалося виконати вхід через Google";
+  }
+}
+
+async function initGoogleLogin() {
+  if (googleLoginStarted) return;
+  googleLoginStarted = true;
+  const block = document.getElementById("googleLoginBlock");
+  const holder = document.getElementById("googleLoginBtn");
+  if (!block || !holder) return;
+  try {
+    const cfg = await (await fetch("/auth/google-config", { cache: "no-store" })).json();
+    if (!cfg || !cfg.enabled || !cfg.clientId) return; // не налаштовано — кнопки немає
+    await loadGoogleScript();
+    window.google.accounts.id.initialize({ client_id: cfg.clientId, callback: onGoogleCredential, ux_mode: "popup" });
+    block.classList.remove("hidden");
+    window.google.accounts.id.renderButton(holder, {
+      theme: "outline",
+      size: "large",
+      text: "signin_with",
+      shape: "pill",
+      locale: "uk",
+      width: Math.min(360, Math.max(220, holder.clientWidth || 300)),
+    });
+  } catch (e) {
+    console.error("Google login:", e);
+    block.classList.add("hidden");
+    googleLoginStarted = false; // дозволяємо повторну спробу при наступному відкритті форми
+  }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   refreshExamStatus();
