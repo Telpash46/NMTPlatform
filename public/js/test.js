@@ -2834,6 +2834,38 @@ var studentId;
     void handleLeftFullscreen();
   }
 
+  const CHEAT_WARNING_TEXT = "Увага! Зафіксовано спробу списування";
+
+  /** Голос для озвучки: український, інакше російський (читає український текст розбірливо), інакше типовий. */
+  function pickCheatWarningVoice() {
+    const voices = window.speechSynthesis.getVoices() || [];
+    const byLang = (prefix) => voices.find((v) => String(v.lang || "").toLowerCase().replace("_", "-").startsWith(prefix));
+    return byLang("uk") || byLang("ru") || null;
+  }
+
+  /** Озвучує попередження про вихід з повноекранного режиму (Web Speech API, без аудіофайлів). */
+  function speakCheatWarning() {
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth || typeof SpeechSynthesisUtterance !== "function") return;
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(CHEAT_WARNING_TEXT);
+      const voice = pickCheatWarningVoice();
+      if (voice) u.voice = voice;
+      u.lang = voice ? voice.lang : "uk-UA";
+      u.volume = 1;
+      u.rate = 0.95;
+      synth.speak(u);
+    } catch (e) {
+      console.error("speakCheatWarning", e);
+    }
+  }
+
+  /* Список голосів у Chrome підвантажується асинхронно — запитуємо заздалегідь */
+  try {
+    window.speechSynthesis?.getVoices();
+  } catch (_) {}
+
   async function handleLeftFullscreen() {
     if (fullscreenExitInFlight || testAnnulledByFullscreen) return;
     fullscreenExitInFlight = true;
@@ -2852,6 +2884,8 @@ var studentId;
         teardownFullscreenAntiCheatListeners();
         return;
       }
+      /* Сервер зарахував порушення (попередження або анулювання) — озвучуємо */
+      speakCheatWarning();
       if (data.annulled) {
         applyAnnulledFullscreenUi();
         return;
