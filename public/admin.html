@@ -2718,6 +2718,34 @@
     .dark #activeSessionsTable.aj td.aj-bad { color: #ff9a9a; background: rgba(248, 113, 113, 0.22); }
     .dark #activeSessionsTable.aj td.aj-part { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
     .aj-login { font-size: 0.74rem; color: var(--text-muted); }
+    /* ===== Головна сторінка: додаткові блоки ===== */
+    .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; }
+    .ov-grid .card { margin-bottom: 22px; }
+    .ov-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .ov-head .card-title { margin: 0; }
+    .ov-list { display: flex; flex-direction: column; }
+    .ov-row { display: flex; align-items: center; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--border); min-width: 0; }
+    .ov-row:last-child { border-bottom: none; }
+    button.ov-row { width: 100%; background: none; border-left: none; border-right: none; border-top: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+    button.ov-row:hover { background: var(--row-hover); }
+    .ov-who { flex: 1 1 auto; min-width: 0; }
+    .ov-name { font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-sub { font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-side { flex: none; display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
+    .ov-side .progress-bar { width: 90px; }
+    .ov-avg { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+    .ov-avg-item { padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+    .ov-avg-item.total { background: var(--primary-soft); border-color: transparent; }
+    .ov-avg-label { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+    .ov-avg-value { font-size: 1.5rem; font-weight: 800; color: var(--text); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+    .ov-avg-value small { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+    .ov-avg-item .bar { height: 6px; }
+    .ov-avg-note { font-size: 0.74rem; color: var(--text-muted); margin-top: 6px; }
+
+    /* ===== Адміністратори ===== */
+    #adminAccTable .acc-you { margin-left: 8px; }
+    #adminAccTable .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
     .am-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.78rem; color: var(--text-muted); margin: 0 0 10px; }
     .am-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 
@@ -2869,6 +2897,12 @@
         </span>
         <span class="nav-label">Комп'ютери</span>
       </button>
+      <button type="button" class="sidebar-nav-btn" data-section="admins" title="Адміністратори">
+        <span class="nav-ic">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.5 3.5 0 0 1 7 0"/></svg>
+        </span>
+        <span class="nav-label">Адміністратори</span>
+      </button>
       <button type="button" class="sidebar-nav-btn" data-section="tools" title="Інструменти">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
@@ -2989,6 +3023,32 @@
               <button type="button" class="btn-admin secondary small" data-goto="results">Результати</button>
             </div>
           </div>
+        </div>
+
+        <div class="ov-grid">
+          <div class="card ov-card">
+            <div class="ov-head">
+              <h3 class="card-title">Зараз проходять тест</h3>
+              <button type="button" class="btn-admin secondary small" data-goto="sessions">Усі сесії</button>
+            </div>
+            <div id="ovLive" class="ov-list"><div class="hint">Завантаження...</div></div>
+          </div>
+
+          <div class="card ov-card">
+            <div class="ov-head">
+              <h3 class="card-title">Останні результати</h3>
+              <button type="button" class="btn-admin secondary small" data-goto="results">Усі результати</button>
+            </div>
+            <div id="ovRecent" class="ov-list"><div class="hint">Завантаження...</div></div>
+          </div>
+        </div>
+
+        <div class="card ov-card">
+          <div class="ov-head">
+            <h3 class="card-title">Середні бали за предметами</h3>
+            <span id="ovAvgNote" class="hint" style="margin: 0;"></span>
+          </div>
+          <div id="ovAverages" class="ov-avg"><div class="hint">Завантаження...</div></div>
         </div>
       </section>
 
@@ -3407,6 +3467,54 @@
           </div>
           <div id="pcStatus" class="status-line">Завантаження...</div>
           <div id="pcGrid" class="pc-grid"></div>
+        </div>
+      </section>
+
+      <!-- Адміністратори -->
+      <section id="section-admins" class="section-page">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-ic">
+              <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title" id="adminAccFormTitle">Новий адміністратор</h3>
+              <p class="card-desc">Адміністратор входить у панель за e-mail і паролем через форму входу для адміністраторів.</p>
+            </div>
+          </div>
+          <form id="adminAccForm" autocomplete="off">
+            <div class="split-grid">
+              <label>E-mail<input type="email" id="adminAccEmail" placeholder="name@example.com" maxlength="120" required autocomplete="off" /></label>
+              <label><span id="adminAccPasswordLabel">Пароль (щонайменше 8 символів)</span><input type="password" id="adminAccPassword" minlength="8" autocomplete="new-password" /></label>
+              <label>Ім'я (необов'язково)<input type="text" id="adminAccName" placeholder="Напр. Олена Петрівна" maxlength="80" autocomplete="off" /></label>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn-admin" id="adminAccSave">Додати адміністратора</button>
+              <button type="button" class="btn-admin secondary hidden" id="adminAccCancel">Скасувати</button>
+            </div>
+            <div id="adminAccStatus" class="status-line"></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-ic">
+              <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title">Облікові записи адміністраторів</h3>
+              <p class="card-desc">Паролі не показуються. Щоб змінити пароль, натисніть «Змінити» і введіть новий.</p>
+            </div>
+          </div>
+          <div id="adminAccListStatus" class="status-line">Завантаження...</div>
+          <div class="table-scroll">
+            <table id="adminAccTable">
+              <thead>
+                <tr><th>E-mail</th><th>Ім'я</th><th>Створено</th><th>Дії</th></tr>
+              </thead>
+              <tbody id="adminAccBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 

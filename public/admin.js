@@ -4246,7 +4246,259 @@ function updateOverviewStats() {
       el.textContent = String(map[key]);
     });
   });
+  renderOverviewWidgets();
 }
+
+// ----- Блоки головної сторінки: живі сесії, останні результати, середні бали -----
+const OV_LIMIT = 6;
+
+function renderOverviewLive() {
+  const box = document.getElementById("ovLive");
+  if (!box) return;
+  const list = Array.isArray(activeSessions) ? activeSessions : [];
+  if (!list.length) {
+    box.innerHTML = `<div class="hint">${statsLoaded.active ? "Зараз ніхто не проходить тест." : "Завантаження..."}</div>`;
+    return;
+  }
+  const rows = list.slice(0, OV_LIMIT).map((x) => {
+    const pct = Number(x.progress) || 0;
+    const sc = x.scores;
+    return `<div class="ov-row">
+      <span class="avatar" style="--h:${avatarHue(x.fullName)}">${escapeCell(initials(x.fullName))}</span>
+      <div class="ov-who">
+        <div class="ov-name">${escapeCell(x.fullName || "—")}</div>
+        <div class="ov-sub">${escapeCell(x.className || "—")} клас${x.computerNumber ? " · ПК № " + escapeCell(x.computerNumber) : ""} · блок ${Number(x.currentBlock) || 1}${x.inBreak ? " · перерва" : ""}</div>
+      </div>
+      <div class="ov-side">
+        ${sc ? `<span class="pill pill-none" title="Бали зараз">${Number(sc.total) || 0} / ${Number(sc.totalMax) || 0}</span>` : ""}
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <span>${Number(x.answeredCount) || 0}/${Number(x.totalQuestions) || 0}</span>
+      </div>
+    </div>`;
+  });
+  const more = list.length > OV_LIMIT ? `<div class="hint">і ще ${list.length - OV_LIMIT}…</div>` : "";
+  box.innerHTML = rows.join("") + more;
+}
+
+function overviewFinishedResults() {
+  return (Array.isArray(resultsAll) ? resultsAll : []).filter((r) => !isAnnulledStatus(r.status));
+}
+
+function renderOverviewRecent() {
+  const box = document.getElementById("ovRecent");
+  if (!box) return;
+  const list = (Array.isArray(resultsAll) ? resultsAll : [])
+    .slice()
+    .sort((a, b) => new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0))
+    .slice(0, OV_LIMIT);
+  if (!list.length) {
+    box.innerHTML = `<div class="hint">${statsLoaded.results ? "У цьому періоді ще немає результатів." : "Завантаження..."}</div>`;
+    return;
+  }
+  box.innerHTML = list
+    .map((r) => {
+      const d = normalizeReportForPopup(r);
+      const annulled = isAnnulledStatus(r.status);
+      return `<button type="button" class="ov-row" data-ov-result="${escapeCell(String(r.sessionId || ""))}" title="Відкрити деталі">
+        <span class="avatar" style="--h:${avatarHue(d.fullName)}">${escapeCell(initials(d.fullName))}</span>
+        <div class="ov-who">
+          <div class="ov-name">${escapeCell(d.fullName)}</div>
+          <div class="ov-sub">${escapeCell(r.className || "—")} клас · ${escapeCell(formatDate(r.finishedAt))}</div>
+        </div>
+        <div class="ov-side">${annulled ? `<span class="pill pill-low">анульовано</span>` : scorePill(d.total, d.totalMax, true)}</div>
+      </button>`;
+    })
+    .join("");
+}
+
+function renderOverviewAverages() {
+  const box = document.getElementById("ovAverages");
+  const note = document.getElementById("ovAvgNote");
+  if (!box) return;
+  const list = overviewFinishedResults().map(normalizeReportForPopup);
+  if (!list.length) {
+    box.innerHTML = `<div class="hint">${statsLoaded.results ? "Середні бали з'являться після перших завершених тестів." : "Завантаження..."}</div>`;
+    if (note) note.textContent = "";
+    return;
+  }
+  const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+  const fmt = (v) => (Math.round(v * 10) / 10).toLocaleString("uk-UA");
+  const names = ["Українська мова", "Математика", "Історія України", "Предмет за вибором"];
+  const items = names.map((name, i) => {
+    const rows = list.map((d) => d.subjects[i]).filter((x) => x && x.max > 0);
+    return { name, score: avg(rows.map((x) => x.score)), max: avg(rows.map((x) => x.max)), n: rows.length };
+  });
+  const withTotal = list.filter((d) => d.totalMax > 0);
+  const total = { score: avg(withTotal.map((d) => d.total)), max: avg(withTotal.map((d) => d.totalMax)) };
+  const best = list.reduce((m, d) => (d.total > m.total ? d : m), list[0]);
+  const card = (label, it, cls, extra) => {
+    const ratio = it.max > 0 ? it.score / it.max : 0;
+    return `<div class="ov-avg-item ${cls || ""}">
+      <div class="ov-avg-label">${escapeCell(label)}</div>
+      <div class="ov-avg-value">${it.max > 0 ? fmt(it.score) : "—"}<small>${it.max > 0 ? " / " + fmt(it.max) : ""}</small></div>
+      <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
+      <div class="ov-avg-note">${extra || (it.max > 0 ? Math.round(ratio * 100) + " % від максимуму" : "немає даних")}</div>
+    </div>`;
+  };
+  box.innerHTML =
+    card("Загальний бал", total, "total", `найкращий: ${escapeCell(best.fullName)} — ${best.total}${best.totalMax ? " / " + best.totalMax : ""}`) +
+    items.map((it) => card(it.name, it)).join("");
+  if (note) note.textContent = `за ${list.length} завершеними тестами обраного періоду (без анульованих)`;
+}
+
+function renderOverviewWidgets() {
+  if (!document.getElementById("section-overview")?.classList.contains("active")) return;
+  try {
+    renderOverviewLive();
+    renderOverviewRecent();
+    renderOverviewAverages();
+  } catch (e) {
+    console.error("Помилка блоків головної сторінки:", e);
+  }
+}
+
+document.getElementById("ovRecent")?.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-ov-result]");
+  if (row && typeof openStudentDialog === "function") openStudentDialog(row.dataset.ovResult);
+});
+
+// списки довантажуються у фоні — головну сторінку періодично перемальовуємо
+setInterval(() => {
+  if (!document.hidden) renderOverviewWidgets();
+}, 5000);
+
+// ===== Облікові записи адміністраторів =====
+let adminAccounts = [];
+let adminAccEditId = "";
+let adminAccLoading = false;
+
+function currentAdminId() {
+  try {
+    const u = JSON.parse(localStorage.getItem("adminUser") || "null");
+    return u && u.id ? String(u.id) : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function renderAdminAccounts() {
+  const body = document.getElementById("adminAccBody");
+  const status = document.getElementById("adminAccListStatus");
+  if (!body) return;
+  const me = currentAdminId();
+  if (!adminAccounts.length) {
+    body.innerHTML = `<tr><td colspan="4" style="text-align:center; padding: 20px;">Адміністраторів ще не додано</td></tr>`;
+  } else {
+    body.innerHTML = adminAccounts
+      .map((a) => {
+        const isMe = me && me === a.id;
+        return `<tr data-admin-id="${escapeCell(a.id)}">
+          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
+          <td>${escapeCell(a.name || "—")}</td>
+          <td>${escapeCell(formatDate(a.createdAt))}</td>
+          <td><div class="row-actions">
+            <button type="button" class="details-btn" data-admin-act="edit">Змінити</button>
+            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : ""}>Видалити</button>
+          </div></td>
+        </tr>`;
+      })
+      .join("");
+  }
+  if (status) status.textContent = adminAccounts.length ? `Адміністраторів: ${adminAccounts.length}` : "";
+}
+
+async function loadAdminAccounts() {
+  if (adminAccLoading) return;
+  adminAccLoading = true;
+  const status = document.getElementById("adminAccListStatus");
+  try {
+    const res = await fetch("/admin/admins");
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося отримати список");
+    adminAccounts = Array.isArray(data.admins) ? data.admins : [];
+    renderAdminAccounts();
+  } catch (e) {
+    console.error("Адміністратори:", e);
+    if (status) status.textContent = "Помилка завантаження списку адміністраторів.";
+  } finally {
+    adminAccLoading = false;
+  }
+}
+
+function setAdminAccForm(account) {
+  adminAccEditId = account ? account.id : "";
+  document.getElementById("adminAccEmail").value = account ? account.email : "";
+  document.getElementById("adminAccName").value = account ? account.name || "" : "";
+  const pw = document.getElementById("adminAccPassword");
+  pw.value = "";
+  pw.required = !account;
+  document.getElementById("adminAccPasswordLabel").textContent = account
+    ? "Новий пароль (порожньо — не змінювати)"
+    : "Пароль (щонайменше 8 символів)";
+  document.getElementById("adminAccFormTitle").textContent = account ? `Зміна: ${account.email}` : "Новий адміністратор";
+  document.getElementById("adminAccSave").textContent = account ? "Зберегти зміни" : "Додати адміністратора";
+  document.getElementById("adminAccCancel").classList.toggle("hidden", !account);
+  document.getElementById("adminAccStatus").textContent = "";
+}
+
+document.getElementById("adminAccCancel")?.addEventListener("click", () => setAdminAccForm(null));
+
+document.getElementById("adminAccForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const status = document.getElementById("adminAccStatus");
+  const saveBtn = document.getElementById("adminAccSave");
+  const payload = {
+    email: document.getElementById("adminAccEmail").value.trim(),
+    password: document.getElementById("adminAccPassword").value,
+    name: document.getElementById("adminAccName").value.trim(),
+  };
+  const editing = adminAccEditId;
+  try {
+    saveBtn.disabled = true;
+    status.textContent = "Збереження...";
+    const res = await fetch(editing ? `/admin/admins/${encodeURIComponent(editing)}` : "/admin/admins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося зберегти");
+    setAdminAccForm(null);
+    showToast(editing ? "Зміни збережено" : "Адміністратора додано", "success");
+    await loadAdminAccounts();
+  } catch (err) {
+    status.textContent = String(err.message || err);
+  } finally {
+    saveBtn.disabled = false;
+  }
+});
+
+document.getElementById("adminAccBody")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-admin-act]");
+  if (!btn) return;
+  const id = btn.closest("tr")?.dataset.adminId || "";
+  const account = adminAccounts.find((a) => a.id === id);
+  if (!account) return;
+  if (btn.dataset.adminAct === "edit") {
+    setAdminAccForm(account);
+    document.getElementById("adminAccEmail").focus();
+    document.getElementById("adminAccForm").scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
+  if (!window.confirm(`Видалити адміністратора ${account.email}? Він більше не зможе увійти.`)) return;
+  try {
+    btn.disabled = true;
+    const res = await fetch(`/admin/admins/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося видалити");
+    if (adminAccEditId === id) setAdminAccForm(null);
+    showToast("Адміністратора видалено", "success");
+    await loadAdminAccounts();
+  } catch (err) {
+    btn.disabled = false;
+    showToast(String(err.message || err), "error");
+  }
+});
 
 async function loadOverviewStats() {
   try {
@@ -4271,6 +4523,7 @@ const SECTION_TITLES = {
   students: "Учні та акаунти",
   results: "Результати тестування",
   computers: "Комп'ютери",
+  admins: "Адміністратори",
   tools: "Інструменти",
 };
 
@@ -4286,6 +4539,8 @@ function showSection(sectionName) {
   });
   if (typeof refreshBulkBar === "function") setTimeout(refreshBulkBar, 0);
   if (sectionName === "computers" && typeof loadComputers === "function") loadComputers();
+  if (sectionName === "admins" && typeof loadAdminAccounts === "function") loadAdminAccounts();
+  if (sectionName === "overview" && typeof renderOverviewWidgets === "function") renderOverviewWidgets();
   if (sectionName === "test-builder" && typeof window.tbOnShow === "function") window.tbOnShow();
   if (sectionName === "exam-gate" && typeof loadStudentVariantOptions === "function") loadStudentVariantOptions();
   if (sectionName === "students") setTimeout(() => typeof maybeLoadMoreStudents === "function" && maybeLoadMoreStudents(), 50);

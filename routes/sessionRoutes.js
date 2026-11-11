@@ -53,6 +53,10 @@ const {
   getRealtimeConfig,
   getStudentRealtimeConfig,
   exportAnswersXlsx,
+  getAdminAccounts,
+  createAdminAccount,
+  updateAdminAccount,
+  deleteAdminAccount,
 } = require("../controllers/adminController");
 
 router.get("/exam-status", getExamStatusPublic);
@@ -107,6 +111,10 @@ router.get("/admin/students", (req, res) => serveCached(req, res, getAdminStuden
 router.post("/admin/students", createStudent);
 router.post("/admin/students/:id", updateStudent);
 router.delete("/admin/students/:id", deleteStudent);
+router.get("/admin/admins", getAdminAccounts);
+router.post("/admin/admins", createAdminAccount);
+router.post("/admin/admins/:id", updateAdminAccount);
+router.delete("/admin/admins/:id", deleteAdminAccount);
 router.post("/admin/export/student-cards.pdf", exportStudentCardsPdf);
 router.get("/admin/export/results.xlsx", exportResultsXlsx);
 router.get("/admin/export/answers.xlsx", exportAnswersXlsx);

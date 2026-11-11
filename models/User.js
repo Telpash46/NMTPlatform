@@ -1,10 +1,16 @@
 const mongoose = require("mongoose");
 
+function isStudentDoc() {
+  const role = String(this.role || "student").trim().toLowerCase();
+  return role === "student";
+}
+
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
-    surname: { type: String, required: true, trim: true },
-    class: { type: String, required: true, trim: true },
+    // прізвище та клас обов'язкові лише для учнів (у адміністраторів їх немає)
+    surname: { type: String, required: isStudentDoc, default: "", trim: true },
+    class: { type: String, required: isStudentDoc, default: "", trim: true },
     login: { type: String, required: true, unique: true, trim: true, lowercase: true },
     password: { type: String, required: true },
     electiveSubject: { type: String, default: "", trim: true },

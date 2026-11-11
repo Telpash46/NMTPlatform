@@ -1589,6 +1589,113 @@ exports.deleteStudent = async (req, res) => {
   }
 };
 
+// ===== Облікові записи адміністраторів =====
+const ADMIN_FILTER = { role: "admin", isActive: { $ne: false } };
+const ADMIN_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ADMIN_PASSWORD_MIN = 8;
+
+function adminRow(u) {
+  return {
+    id: String(u._id),
+    email: u.login,
+    name: u.name || "",
+    createdAt: toIsoString(u.createdAt),
+  };
+}
+
+function parseAdminInput(body, { passwordRequired }) {
+  const email = String(body?.email || "").trim().toLowerCase();
+  const password = String(body?.password ?? "");
+  const name = String(body?.name || "").trim().slice(0, 80);
+  if (!email) return { error: "Вкажіть e-mail" };
+  if (email.length > 120 || !ADMIN_EMAIL_RE.test(email)) return { error: "Некоректний e-mail" };
+  if (passwordRequired && !password) return { error: "Вкажіть пароль" };
+  if (password && password.length < ADMIN_PASSWORD_MIN) {
+    return { error: `Пароль має містити щонайменше ${ADMIN_PASSWORD_MIN} символів` };
+  }
+  return { fields: { email, password, name } };
+}
+
+/** GET /admin/admins — список адміністраторів (без паролів) */
+exports.getAdminAccounts = async (req, res) => {
+  try {
+    const users = await User.find(ADMIN_FILTER).select("login name createdAt").sort({ createdAt: 1, _id: 1 }).lean();
+    res.json({ success: true, admins: users.map(adminRow) });
+  } catch (err) {
+    console.error("[getAdminAccounts]", err);
+    res.status(500).json({ success: false, admins: [], message: "Не вдалося отримати список адміністраторів" });
+  }
+};
+
+/** POST /admin/admins — body: { email, password, name? } */
+exports.createAdminAccount = async (req, res) => {
+  try {
+    const parsed = parseAdminInput(req.body, { passwordRequired: true });
+    if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+    const f = parsed.fields;
+    if (await User.exists({ login: f.email })) {
+      return res.status(409).json({ success: false, message: `E-mail «${f.email}» уже використовується` });
+    }
+    const user = await User.create({
+      name: f.name || "Адміністратор",
+      login: f.email,
+      password: f.password,
+      role: "admin",
+      isActive: true,
+    });
+    res.json({ success: true, admin: adminRow(user) });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return res.status(409).json({ success: false, message: "Такий e-mail уже використовується" });
+    }
+    console.error("[createAdminAccount]", err);
+    res.status(500).json({ success: false, message: "Не вдалося створити адміністратора" });
+  }
+};
+
+/** POST /admin/admins/:id — body: { email, password?, name? } (порожній пароль не змінюється) */
+exports.updateAdminAccount = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const user = await User.findOne({ _id: id, ...ADMIN_FILTER });
+    if (!user) return res.status(404).json({ success: false, message: "Адміністратора не знайдено" });
+    const parsed = parseAdminInput(req.body, { passwordRequired: false });
+    if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+    const f = parsed.fields;
+    if (f.email !== user.login) {
+      if (await User.exists({ login: f.email, _id: { $ne: user._id } })) {
+        return res.status(409).json({ success: false, message: `E-mail «${f.email}» уже використовується` });
+      }
+      user.login = f.email;
+    }
+    user.name = f.name || "Адміністратор";
+    if (f.password) user.password = f.password;
+    await user.save();
+    res.json({ success: true, admin: adminRow(user) });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return res.status(409).json({ success: false, message: "Такий e-mail уже використовується" });
+    }
+    console.error("[updateAdminAccount]", err);
+    res.status(500).json({ success: false, message: "Не вдалося зберегти зміни" });
+  }
+};
+
+/** DELETE /admin/admins/:id — обліковий запис видаляється повністю (e-mail звільняється) */
+exports.deleteAdminAccount = async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
+    const r = await User.deleteOne({ _id: id, ...ADMIN_FILTER });
+    if (!r.deletedCount) return res.status(404).json({ success: false, message: "Адміністратора не знайдено" });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[deleteAdminAccount]", err);
+    res.status(500).json({ success: false, message: "Не вдалося видалити адміністратора" });
+  }
+};
+
 /** GET /admin/students — список створених учнів (логін/пароль для адмінки) */
 exports.getAdminStudents = async (req, res) => {
   try {
