@@ -43,93 +43,156 @@ function cleanText(value, fallback) {
   return text || fallback;
 }
 
+/** «student2 —» → «student2», якщо друга частина імені — це заглушка. */
+function displayName(fullName) {
+  const parts = String(fullName || "")
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part && part !== "—" && part !== "-" && part !== "–");
+  return parts.join(" ") || "—";
+}
+
+function centered(text, extra) {
+  return Object.assign({ text, alignment: "center" }, extra);
+}
+
 function cardNode(student, siteUrl) {
-  const name = cleanText(student.fullName, "—");
+  const name = displayName(student.fullName);
   const className = cleanText(student.className, "—");
   const login = cleanText(student.login, "—");
   const password = cleanText(student.password, "—");
+  const site = siteUrl || "—";
+
   return {
-    stack: [
-      {
-        table: {
-          widths: ["*"],
-          body: [
-            [
-              {
-                text: "Пробний НМТ",
+    table: {
+      widths: ["*"],
+      body: [
+        [
+          {
+            stack: [
+              centered("Пробний НМТ", {
                 color: "#ffffff",
                 bold: true,
-                alignment: "center",
-                fontSize: 12,
-                margin: [0, 2, 0, 0],
-              },
+                fontSize: 13,
+                margin: [10, 11, 10, 11],
+              }),
             ],
-            [
-              {
-                text: "Харківський ліцей №46",
-                color: "#d6e4f5",
-                alignment: "center",
+            fillColor: "#1d4e89",
+          },
+        ],
+        [
+          {
+            stack: [
+              centered("Харківський ліцей №46", {
+                bold: true,
+                fontSize: 11,
+                color: "#1d4e89",
+                margin: [12, 10, 12, 0],
+              }),
+              centered(name, {
+                bold: true,
+                fontSize: 14,
+                color: "#12263f",
+                margin: [12, 4, 12, 0],
+              }),
+              centered(`Клас: ${className}`, {
+                fontSize: 11,
+                color: "#3e5168",
+                margin: [12, 3, 12, 10],
+              }),
+            ],
+            fillColor: "#f4f7fb",
+          },
+        ],
+        [
+          {
+            margin: [12, 10, 12, 0],
+            table: {
+              widths: ["*", 8, "*"],
+              body: [
+                [
+                  {
+                    stack: [
+                      centered("Логін", { fontSize: 8, color: "#667085" }),
+                      centered(login, {
+                        bold: true,
+                        fontSize: 12,
+                        color: "#12263f",
+                        margin: [0, 3, 0, 0],
+                      }),
+                    ],
+                    fillColor: "#e8eef6",
+                  },
+                  { text: "", fillColor: "#ffffff" },
+                  {
+                    stack: [
+                      centered("Пароль", { fontSize: 8, color: "#667085" }),
+                      centered(password, {
+                        bold: true,
+                        fontSize: 12,
+                        color: "#12263f",
+                        margin: [0, 3, 0, 0],
+                      }),
+                    ],
+                    fillColor: "#e8eef6",
+                  },
+                ],
+              ],
+            },
+            layout: {
+              hLineWidth: () => 0,
+              vLineWidth: () => 0,
+              paddingLeft: () => 4,
+              paddingRight: () => 4,
+              paddingTop: () => 7,
+              paddingBottom: () => 7,
+              fillColor: (row, node, col) => (col === 1 ? "#ffffff" : "#e8eef6"),
+            },
+          },
+        ],
+        [
+          {
+            stack: [
+              centered("Адреса сайту", {
                 fontSize: 8,
-                margin: [0, 0, 0, 2],
+                color: "#667085",
+                margin: [12, 8, 12, 0],
+              }),
+              centered(site, {
+                bold: true,
+                fontSize: 10,
+                color: "#1d4e89",
+                margin: [12, 2, 12, 4],
+              }),
+            ],
+          },
+        ],
+        [
+          {
+            stack: [
+              { text: "Вказівки", fontSize: 8, color: "#667085", margin: [12, 2, 12, 3] },
+              {
+                text: "1. Відкрийте адресу сайту в браузері.\n2. Введіть логін і пароль та натисніть «Увійти».\n3. Дочекайтеся вказівок інструктора.\n4. Не повідомляйте логін і пароль іншим.",
+                fontSize: 8.5,
+                color: "#1d2939",
+                lineHeight: 1.25,
+                margin: [12, 0, 12, 11],
               },
             ],
-          ],
-        },
-        layout: {
-          fillColor: () => "#1d4e89",
-          hLineWidth: () => 0,
-          vLineWidth: () => 0,
-          paddingLeft: () => 6,
-          paddingRight: () => 6,
-          paddingTop: () => 1,
-          paddingBottom: () => 1,
-        },
-        margin: [0, 0, 0, 8],
-      },
-      { text: name, bold: true, fontSize: 12, alignment: "center" },
-      {
-        text: `Клас: ${className}`,
-        fontSize: 10,
-        alignment: "center",
-        color: "#344054",
-        margin: [0, 1, 0, 8],
-      },
-      { text: "Адреса сайту", fontSize: 8, color: "#667085" },
-      { text: siteUrl || "—", bold: true, fontSize: 10, margin: [0, 0, 0, 6] },
-      {
-        columns: [
-          {
-            width: "*",
-            stack: [
-              { text: "Логін", fontSize: 8, color: "#667085" },
-              { text: login, bold: true, fontSize: 13 },
-            ],
-          },
-          {
-            width: "*",
-            stack: [
-              { text: "Пароль", fontSize: 8, color: "#667085" },
-              { text: password, bold: true, fontSize: 13 },
-            ],
           },
         ],
-        columnGap: 8,
-        margin: [0, 0, 0, 8],
-      },
-      { text: "Вказівки", fontSize: 8, color: "#667085", margin: [0, 0, 0, 2] },
-      {
-        text: [
-          "1. Відкрийте адресу сайту в браузері.\n",
-          "2. Введіть логін і пароль та натисніть «Увійти».\n",
-          "3. Дочекайтеся вказівок інструктора.\n",
-          "4. Не повідомляйте логін і пароль іншим.",
-        ],
-        fontSize: 9,
-        color: "#1d2939",
-        lineHeight: 1.2,
-      },
-    ],
-    fillColor: "#ffffff",
+      ],
+    },
+    layout: {
+      hLineWidth: (i, node) => (i === 0 || i === node.table.body.length ? 1.25 : 0),
+      vLineWidth: () => 1.25,
+      hLineColor: () => "#1d4e89",
+      vLineColor: () => "#1d4e89",
+      paddingLeft: () => 0,
+      paddingRight: () => 0,
+      paddingTop: () => 0,
+      paddingBottom: () => 0,
+    },
   };
 }
 
@@ -139,8 +202,8 @@ function buildDoc(students, siteUrl) {
   const body = [];
   for (let i = 0; i < students.length; i += 2) {
     const left = cardNode(students[i], siteUrl);
-    const right = students[i + 1] ? cardNode(students[i + 1], siteUrl) : emptyCell;
-    body.push([left, right]);
+    const right = students[i + 1] ? cardNode(students[i + 1], siteUrl) : { ...emptyCell };
+    body.push([left, { text: "", border: [false, false, false, false] }, right]);
   }
   return {
     info: {
@@ -148,15 +211,15 @@ function buildDoc(students, siteUrl) {
       author: "Харківський ліцей №46",
     },
     pageSize: "A4",
-    pageMargins: [16, 28, 16, 24],
+    pageMargins: [18, 30, 18, 26],
     defaultStyle: { font: "Roboto", fontSize: 10 },
     header: {
-      text: "Картки для друку · розріжте по пунктирних лініях",
+      text: "Картки для друку · розріжте по рамці",
       font: "Roboto",
       alignment: "center",
       fontSize: 8,
       color: "#667085",
-      margin: [16, 10, 16, 0],
+      margin: [18, 12, 18, 0],
     },
     footer: (currentPage, pageCount) => ({
       text: `${currentPage} / ${pageCount}`,
@@ -164,26 +227,22 @@ function buildDoc(students, siteUrl) {
       alignment: "center",
       fontSize: 8,
       color: "#98a2b3",
-      margin: [0, 4, 0, 0],
+      margin: [0, 6, 0, 0],
     }),
     content: [
       {
         table: {
-          widths: ["*", "*"],
+          widths: ["*", 14, "*"],
           dontBreakRows: true,
           body,
         },
         layout: {
-          hLineWidth: () => 0.8,
-          vLineWidth: () => 0.8,
-          hLineColor: () => "#98a2b3",
-          vLineColor: () => "#98a2b3",
-          hLineStyle: () => ({ dash: { length: 3, space: 2 } }),
-          vLineStyle: () => ({ dash: { length: 3, space: 2 } }),
-          paddingLeft: () => 8,
-          paddingRight: () => 8,
-          paddingTop: () => 8,
-          paddingBottom: () => 8,
+          hLineWidth: () => 0,
+          vLineWidth: () => 0,
+          paddingLeft: () => 0,
+          paddingRight: () => 0,
+          paddingTop: () => 6,
+          paddingBottom: () => 6,
         },
       },
     ],
