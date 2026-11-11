@@ -4310,6 +4310,30 @@ function initSidebar() {
   if (sidebarOverlay) sidebarOverlay.addEventListener("click", closeSidebar);
 }
 
+// ===== Поточний акаунт адміністратора (сайдбар) =====
+// Дані беруться з того, що зберіг вхід (localStorage "user").
+(function renderSidebarAccount() {
+  const box = document.getElementById("sidebarAccount");
+  if (!box) return;
+  let user = null;
+  try { user = JSON.parse(localStorage.getItem("user") || "null"); } catch (_) {}
+  if (!user || typeof user !== "object") {
+    box.classList.add("hidden");
+    return;
+  }
+  const login = String(user.username || user.login || "").trim();
+  const fullName = `${user.surname || ""} ${user.name || ""}`.trim() || login || "Адміністратор";
+  const role = String(user.role || "").trim().toLowerCase();
+  const roleLabel = role === "admin" ? "адміністратор" : role;
+  const sub = [login && login !== fullName ? login : "", roleLabel].filter(Boolean).join(" · ");
+  const avatar = document.getElementById("sidebarAccountAvatar");
+  avatar.textContent = initials(fullName);
+  avatar.style.setProperty("--h", avatarHue(fullName));
+  document.getElementById("sidebarAccountName").textContent = fullName;
+  document.getElementById("sidebarAccountSub").textContent = sub;
+  box.title = `Поточний акаунт: ${fullName}${sub ? " (" + sub + ")" : ""}`;
+})();
+
 // ===== Модалка виходу =====
 const logoutModal = document.getElementById("logoutModal");
 const logoutBtn = document.getElementById("logoutBtn");
