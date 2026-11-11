@@ -3743,12 +3743,7 @@ function formatSessionTime(seconds) {
 
 function renderActiveSessionsTable(sessions, append = false) {
   if (!activeSessionsBody) return;
-  if (!activeViewOld) {
-    // журнал: ширина груп залежить від усіх завантажених сесій — малюємо цілком
-    if (append) sessions = activeSessions;
-    append = false;
-    renderActiveJournalHead(sessions);
-  }
+  if (!activeViewOld) renderActiveJournalHead();
   if (!append) activeSessionsBody.innerHTML = "";
   if (append && (!Array.isArray(sessions) || sessions.length === 0)) return;
 
@@ -3791,62 +3786,45 @@ const AM_MARKS = {
   "-": ["none", "—", "без відповіді"],
 };
 
-// Журнал: рядок на учня, група колонок на предмет, клітинка на питання (як матриця в деталях результату)
+// Журнал: рядок на учня, колонка на предмет, плитка на питання (кольори як у матриці в деталях результату)
 const AJ_GROUPS = [
   ["ukr_language", "Українська мова"],
   ["math", "Математика"],
   ["history", "Історія України"],
   ["elective", "Предмет за вибором"],
 ];
-let activeJournalCols = {};
-
 function journalSubject(session, key) {
   const subjects = Array.isArray(session && session.subjects) ? session.subjects : [];
   return key === "elective" ? subjects.find((s) => !s.core) : subjects.find((s) => s.slug === key);
 }
 
-function journalColsFor(sessions) {
-  const cols = {};
-  AJ_GROUPS.forEach(([key]) => {
-    cols[key] = Math.max(1, ...(sessions || []).map((s) => Number(journalSubject(s, key)?.total) || 0));
-  });
-  return cols;
-}
-
-function renderActiveJournalHead(sessions) {
+function renderActiveJournalHead() {
   const head = document.getElementById("activeHeadNew");
-  if (!head) return;
-  activeJournalCols = journalColsFor(sessions);
-  const fixed = ["Клас", "ПК", "Блок", "Прогрес", "Минуло часу", "Статус", "Дія"]
-    .map((t) => `<th rowspan="2">${t}</th>`)
-    .join("");
-  const groups = AJ_GROUPS.map(
-    ([key, name]) => `<th class="aj-group" colspan="${activeJournalCols[key] + 1}">${name}</th>`
-  ).join("");
-  const nums = AJ_GROUPS.map(([key]) => {
-    let h = `<th class="aj-score">${key === "elective" ? "Предмет · ✓" : "✓"}</th>`;
-    for (let i = 1; i <= activeJournalCols[key]; i += 1) h += `<th class="aj-n">${i}</th>`;
-    return h;
-  }).join("");
-  head.innerHTML = `<tr><th rowspan="2" class="aj-name">ПІБ</th>${fixed}${groups}</tr><tr>${nums}</tr>`;
+  if (!head || head.childElementCount) return;
+  const subjects = AJ_GROUPS.map(([, name]) => `<th class="aj-group">${name}</th>`).join("");
+  const data = ["Клас", "ПК", "Блок", "Прогрес", "Минуло часу", "Статус", "Дія"].map((t) => `<th>${t}</th>`).join("");
+  head.innerHTML = `<tr><th class="aj-name">ПІБ</th>${subjects}${data}</tr>`;
 }
 
-/** Клітинки одного предмета: лічильник правильних + по клітинці на питання. */
-function journalSubjectCells(session, key) {
+/** Клітинка предмета: лічильник правильних і плитки питань, що переносяться на наступні рядки. */
+function journalSubjectCell(session, key) {
   const subj = journalSubject(session, key);
-  const width = activeJournalCols[key] || 1;
-  if (!subj) return `<td class="aj-score">—</td>` + `<td class="aj-c aj-pad"></td>`.repeat(width);
+  if (!subj) return `<td class="aj-subj-cell">—</td>`;
   const nums = Array.isArray(subj.numbers) ? subj.numbers : [];
   const name = escapeCell(subj.name || "");
-  const marks = String(subj.marks || "").split("");
-  let html = `<td class="aj-score">${key === "elective" ? `<span class="aj-subj">${name}</span>` : ""}<b>${
+  const tiles = String(subj.marks || "")
+    .split("")
+    .map((ch, i) => {
+      const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
+      return `<span class="aj-c aj-${cls}" title="${name} № ${nums[i] || i + 1} — ${text}">${sym}</span>`;
+    })
+    .join("");
+  return `<td class="aj-subj-cell">
+    <div class="aj-score">${key === "elective" ? `<span class="aj-subj">${name}</span>` : ""}<b>${
     Number(subj.correct) || 0
-  }</b> / ${Number(subj.total) || 0}</td>`;
-  marks.forEach((ch, i) => {
-    const [cls, sym, text] = AM_MARKS[ch] || AM_MARKS["-"];
-    html += `<td class="aj-c aj-${cls}" title="${name} № ${nums[i] || i + 1} — ${text}">${sym}</td>`;
-  });
-  return html + `<td class="aj-c aj-pad"></td>`.repeat(Math.max(0, width - marks.length));
+  }</b> / ${Number(subj.total) || 0}</div>
+    <div class="aj-grid">${tiles}</div>
+  </td>`;
 }
 
 function buildActiveRow(session) {
@@ -3882,6 +3860,7 @@ function buildActiveRow(session) {
     if (!activeViewOld) {
       tr.innerHTML = `
         <td class="aj-name"><strong>${escapeCell(session.fullName)}</strong><div class="aj-login">${escapeCell(session.login)}</div></td>
+        ${AJ_GROUPS.map(([key]) => journalSubjectCell(session, key)).join("")}
         <td>${escapeCell(session.className)}</td>
         <td class="c-pc">${session.computerNumber ? "№ " + escapeCell(session.computerNumber) : "—"}</td>
         <td class="c-block" style="text-align: center; font-weight: 700;">${session.currentBlock}</td>
@@ -3889,7 +3868,6 @@ function buildActiveRow(session) {
         <td class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
         <td class="c-status">${statusBadge}</td>
         <td style="text-align:center;">${endBtn}</td>
-        ${AJ_GROUPS.map(([key]) => journalSubjectCells(session, key)).join("")}
       `;
       return tr;
     }
@@ -3938,11 +3916,6 @@ function queueActiveMarksRefresh(sessionId) {
         if (idx >= 0) activeSessions[idx] = s;
       });
       if (activeViewOld) return;
-      const need = journalColsFor(activeSessions);
-      if (AJ_GROUPS.some(([key]) => need[key] !== activeJournalCols[key])) {
-        renderActiveSessionsTable(activeSessions); // змінилась кількість колонок
-        return;
-      }
       fetched.forEach((s) => {
         const old = activeSessionsBody?.querySelector(`tr[data-sid="${CSS.escape(String(s.sessionId))}"]`);
         if (!old || activeViewOld) return;
