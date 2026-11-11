@@ -11,6 +11,7 @@ const exportImportedAccountsXlsxBtn = document.getElementById("exportImportedAcc
 const studentsStatus = document.getElementById("studentsStatus");
 const studentsBody = document.getElementById("studentsBody");
 const exportAllAccountsXlsxBtn = document.getElementById("exportAllAccountsXlsxBtn");
+const exportStudentCardsPdfBtn = document.getElementById("exportStudentCardsPdfBtn");
 const resultsViewNewBtn = document.getElementById("resultsViewNewBtn");
 const resultsViewOldBtn = document.getElementById("resultsViewOldBtn");
 const resultsSummary = document.getElementById("resultsSummary");
@@ -1530,6 +1531,64 @@ if (exportAllAccountsXlsxBtn) {
   });
 }
 
+function syncStudentCardsBtn() {
+  if (!exportStudentCardsPdfBtn || exportStudentCardsPdfBtn.disabled) return;
+  const n = selectedStudents.size;
+  exportStudentCardsPdfBtn.textContent = n
+    ? `Картки для друку (PDF · ${n})`
+    : "Картки для друку (PDF)";
+}
+
+if (exportStudentCardsPdfBtn) {
+  exportStudentCardsPdfBtn.addEventListener("click", async () => {
+    const ids = [...selectedStudents];
+    const prevLabel = exportStudentCardsPdfBtn.textContent;
+    exportStudentCardsPdfBtn.disabled = true;
+    exportStudentCardsPdfBtn.textContent = "Готуємо PDF...";
+    if (studentsStatus) studentsStatus.textContent = "Готуємо PDF з картками...";
+    try {
+      const res = await fetch(withPeriod("/admin/export/student-cards.pdf"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: ids.length ? ids : undefined,
+          q: ids.length ? "" : String(studentsQuery || "").trim(),
+          siteUrl: window.location.origin,
+        }),
+      });
+      const type = res.headers.get("content-type") || "";
+      if (!res.ok || type.indexOf("pdf") === -1) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || "Не вдалося створити PDF");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const opened = window.open(url, "_blank");
+      if (!opened) {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "kartky-uchniv.pdf";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      if (studentsStatus) {
+        studentsStatus.textContent = opened
+          ? "PDF відкрито в новій вкладці — можна друкувати картки."
+          : "PDF завантажено. Відкрийте файл і надрукуйте картки.";
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (err) {
+      console.error(err);
+      if (studentsStatus) studentsStatus.textContent = err.message || "Не вдалося створити PDF";
+    } finally {
+      exportStudentCardsPdfBtn.disabled = false;
+      exportStudentCardsPdfBtn.textContent = prevLabel;
+      syncStudentCardsBtn();
+    }
+  });
+}
+
 const examGateStatus = document.getElementById("examGateStatus");
 const examOpenBtn = document.getElementById("examOpenBtn");
 const examCloseBtn = document.getElementById("examCloseBtn");
@@ -1935,6 +1994,7 @@ function refreshBulkBar() {
   bulkBar.dataset.ctx = ctx;
   const cnt = bulkBar.querySelector(".bulk-count");
   if (cnt) cnt.textContent = `Вибрано: ${set.size}`;
+  syncStudentCardsBtn();
 }
 
 // --- Делегування подій таблиці результатів ---

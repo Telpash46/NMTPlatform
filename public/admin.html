@@ -3125,13 +3125,16 @@
             </div>
             <div>
               <h3 class="card-title">Створені користувачі (логіни та паролі)</h3>
-              <p class="card-desc">Повний список активних акаунтів учнів та їхніх облікових даних.</p>
+              <p class="card-desc">Повний список активних акаунтів. Кнопка PDF збирає картки для друку: логін, пароль, адреса сайту та вказівки. Якщо позначено рядки — у файл потрапляють лише вони, інакше весь поточний список (з урахуванням пошуку).</p>
             </div>
           </div>
           <div class="btn-row">
             <button type="button" id="studentAddBtn" class="btn-admin">+ Додати учня</button>
             <button type="button" id="exportAllAccountsXlsxBtn" class="btn-admin secondary">
               Експорт усіх облікових записів (.xlsx)
+            </button>
+            <button type="button" id="exportStudentCardsPdfBtn" class="btn-admin secondary">
+              Картки для друку (PDF)
             </button>
           </div>
           <div id="studentsStatus" class="status-line">Завантаження...</div>
@@ -3380,7 +3383,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261111-import"></script>
+  <script defer src="/admin.js?v=20261111-cards"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

@@ -12,6 +12,7 @@ const {
   subjectSlugToDisplay,
 } = require("../helpers/subjectSlugs");
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
+const { buildStudentCardsPdf, resolveSiteUrl } = require("../helpers/studentCardsPdf");
 const ExamSettings = require("../models/ExamSettings");
 const {
   getTestingOpen,
@@ -1507,6 +1508,44 @@ exports.getAdminStudents = async (req, res) => {
   } catch (err) {
     console.error("[getAdminStudents]", err);
     res.status(500).json({ success: false, students: [] });
+  }
+};
+
+/** POST /admin/export/student-cards.pdf — body: { ids?: string[], q?: string, siteUrl?: string } */
+exports.exportStudentCardsPdf = async (req, res) => {
+  try {
+    const filter = {
+      ...STUDENT_FILTER,
+      ...scopeByPeriod(req),
+    };
+    const rawIds = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+    const ids = rawIds.filter((id) => mongoose.isValidObjectId(id)).slice(0, 5000);
+    if (rawIds.length && !ids.length) {
+      return res.status(400).json({ success: false, message: "Некоректний список учнів" });
+    }
+    if (ids.length) {
+      filter._id = { $in: ids };
+    } else {
+      const q = String((req.body && req.body.q) || "").trim().slice(0, 100);
+      if (q) filter.$and = [userSearchFilter(q)];
+    }
+
+    const users = await User.find(filter)
+      .select("name surname class login password")
+      .sort({ class: 1, surname: 1, name: 1, login: 1 })
+      .limit(5000)
+      .lean();
+    if (!users.length) {
+      return res.status(404).json({ success: false, message: "Немає учнів для карток" });
+    }
+
+    const buffer = await buildStudentCardsPdf(users.map(studentRow), resolveSiteUrl(req, req.body && req.body.siteUrl));
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'inline; filename="kartky-uchniv.pdf"');
+    res.send(buffer);
+  } catch (err) {
+    console.error("[exportStudentCardsPdf]", err);
+    res.status(500).json({ success: false, message: "Не вдалося створити PDF" });
   }
 };
 

@@ -31,6 +31,7 @@ const {
   updateStudent,
   deleteStudent,
   exportResultsXlsx,
+  exportStudentCardsPdf,
   getExamSettings,
   postExamSettings,
   postExamCodes,
@@ -106,6 +107,7 @@ router.get("/admin/students", (req, res) => serveCached(req, res, getAdminStuden
 router.post("/admin/students", createStudent);
 router.post("/admin/students/:id", updateStudent);
 router.delete("/admin/students/:id", deleteStudent);
+router.post("/admin/export/student-cards.pdf", exportStudentCardsPdf);
 router.get("/admin/export/results.xlsx", exportResultsXlsx);
 router.get("/admin/export/answers.xlsx", exportAnswersXlsx);
 router.get("/admin/exam-settings", getExamSettings);
