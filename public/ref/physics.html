@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Фізика — довідкові матеріали</title>
+  <link rel="stylesheet" href="/css/ref-materials.css?v=2" />
+</head>
+<body class="ref-materials-page">
+  <header class="ref-materials-toolbar" role="banner">
+    <h1 class="ref-materials-toolbar__title">Довідкові матеріали</h1>
+    <div class="ref-materials-toolbar__controls">
+      <span class="ref-materials-zoom-label">Масштаб:</span>
+      <div class="ref-materials-zoom-btns" role="group" aria-label="Зміна масштабу">
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomOut" aria-label="Зменшити">−</button>
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomIn" aria-label="Збільшити">+</button>
+      </div>
+      <a class="ref-materials-return" href="/test.html">Повернутися до тесту <span aria-hidden="true">→</span></a>
+    </div>
+  </header>
+
+  <main class="ref-materials-stage ref-materials-stage--pdf">
+    <div class="ref-materials-scaler" id="refMaterialsScaler">
+      <iframe
+        class="ref-materials-pdf-frame"
+        title="Фізика — довідкові матеріали (PDF)"
+        src="/ref/Fizyka_dovidkovi-materialy-1.pdf"
+      ></iframe>
+    </div>
+  </main>
+  <script src="/js/ref-materials.js?v=1"></script>
+</body>
+</html>

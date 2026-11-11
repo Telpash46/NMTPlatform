@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Інструкція | Довідкові матеріали</title>
+  <link rel="stylesheet" href="/css/ref-materials.css?v=2" />
+</head>
+<body class="ref-materials-page">
+  <header class="ref-materials-toolbar" role="banner">
+    <h1 class="ref-materials-toolbar__title">Довідкові матеріали</h1>
+    <div class="ref-materials-toolbar__controls">
+      <span class="ref-materials-zoom-label">Масштаб:</span>
+      <div class="ref-materials-zoom-btns" role="group" aria-label="Зміна масштабу">
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomOut" aria-label="Зменшити">−</button>
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomIn" aria-label="Збільшити">+</button>
+      </div>
+      <a class="ref-materials-return" href="/test.html">Повернутися до тесту <span aria-hidden="true">→</span></a>
+    </div>
+  </header>
+
+  <main class="ref-materials-stage">
+    <div class="ref-materials-scaler ref-materials-scaler--sheet" id="refMaterialsScaler">
+      <h1>Інструкція</h1>
+
+<section class="instruction">
+  <h2>1. Вибір відповіді</h2>
+  <p>
+    У кожному запитанні уважно ознайомтесь із формулюванням.
+    Оберіть один або кілька варіантів відповіді (залежно від типу питання).
+    Переконайтесь, що ваш вибір відповідає умовам завдання.
+  </p>
+</section>
+
+<section class="instruction">
+  <h2>2. Збереження відповіді</h2>
+  <p>
+    Після вибору відповіді <strong>обов’язково натисніть кнопку «Зберегти відповідь»</strong>.
+  </p>
+  <p>
+    <strong>Увага:</strong> якщо не натиснути цю кнопку, відповідь не буде зарахована системою.
+  </p>
+  <p>
+    Після збереження ви можете переходити до наступного питання.
+  </p>
+</section>
+
+<section class="instruction">
+  <h2>3. Зміна масштабу</h2>
+  <p>
+    У верхній панелі у вікні, де знаходяться довідкові матеріали, доступні кнопки керування масштабом:
+  </p>
+  <ul>
+    <li><strong>«+» (Збільшити)</strong> — збільшує розмір тексту для зручності читання.</li>
+    <li><strong>«−» (Зменшити)</strong> — зменшує масштаб, щоб бачити більше інформації.</li>
+  </ul>
+</section>
+
+<section class="instruction">
+  <h2>4. Використання довідкових матеріалів</h2>
+  <p>
+    У цьому розділі наведена допоміжна інформація для виконання тесту.
+    Ви можете звертатися до неї у будь-який момент під час проходження.
+  </p>
+</section>
+
+<section class="instruction">
+  <h2>5. Повернення до тесту</h2>
+  <p>
+    Для повернення натисніть кнопку <strong>«Повернутися до тесту →»</strong> у верхній частині сторінки.
+  </p>
+  <p>
+    Якщо сторінка відкрита у вбудованому режимі, ця кнопка автоматично закриє довідкові матеріали.
+  </p>
+</section>
+
+<section class="instruction">
+  <h2>6. Важливі зауваження</h2>
+  <ul>
+    <li>Завжди зберігайте відповідь після вибору.</li>
+    <li>Не закривайте сторінку без збереження.</li>
+    <li>У разі технічних проблем оновіть сторінку або зверніться до інструктора.</li>
+  </ul>
+</section>
+    </div>
+  </main>
+  <script>
+    (function () {
+      if (window.parent === window) return;
+      var ret = document.querySelector(".ref-materials-return");
+      if (!ret) return;
+      ret.addEventListener("click", function (e) {
+        e.preventDefault();
+        try {
+          window.parent.postMessage({ type: "nmt-close-ref" }, "*");
+        } catch (x) {}
+      });
+      ret.setAttribute("href", "#");
+    })();
+  </script>
+  <script src="/js/ref-materials.js?v=1"></script>
+</body>
+</html>

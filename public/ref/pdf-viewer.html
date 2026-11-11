@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Довідкові матеріали (PDF) | НМТ</title>
+  <link rel="stylesheet" href="/css/ref-materials.css?v=2" />
+</head>
+<body class="ref-materials-page">
+  <header class="ref-materials-toolbar" role="banner">
+    <h1 class="ref-materials-toolbar__title">Довідкові матеріали</h1>
+    <div class="ref-materials-toolbar__controls">
+      <span class="ref-materials-zoom-label">Масштаб:</span>
+      <div class="ref-materials-zoom-btns" role="group" aria-label="Зміна масштабу">
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomOut" aria-label="Зменшити">−</button>
+        <button type="button" class="ref-materials-zoom-btn" id="refZoomIn" aria-label="Збільшити">+</button>
+      </div>
+      <a class="ref-materials-return" href="/test.html">Повернутися до тесту <span aria-hidden="true">→</span></a>
+    </div>
+  </header>
+
+  <main class="ref-materials-stage ref-materials-stage--pdf" id="refMain">
+    <div class="ref-materials-scaler" id="refMaterialsScaler">
+      <iframe
+        id="refPdfFrame"
+        class="ref-materials-pdf-frame"
+        title="Довідкові матеріали PDF"
+      ></iframe>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var ALLOWED = {
+        "ZNO_Math_dovidkovy-materialy.pdf": true,
+        "Fizyka_dovidkovi-materialy-1.pdf": true,
+        "Hmiya_dovidkovi-materialy.pdf": true
+      };
+      var params = new URLSearchParams(window.location.search);
+      var file = params.get("file");
+      var frame = document.getElementById("refPdfFrame");
+      var main = document.getElementById("refMain");
+      if (!file || !ALLOWED[file] || file.indexOf("/") !== -1 || file.indexOf("..") !== -1) {
+        frame.remove();
+        main.innerHTML =
+          '<div class="ref-materials-error" role="alert"><p>Файл довідкових матеріалів не знайдено або недоступний.</p><p><a href="/test.html">Повернутися до тесту</a></p></div>';
+        return;
+      }
+      frame.src = "/ref/" + encodeURIComponent(file);
+    })();
+  </script>
+  <script>
+    (function () {
+      if (window.parent === window) return;
+      var ret = document.querySelector(".ref-materials-return");
+      if (!ret) return;
+      ret.addEventListener("click", function (e) {
+        e.preventDefault();
+        try {
+          window.parent.postMessage({ type: "nmt-close-ref" }, "*");
+        } catch (x) {}
+      });
+      ret.setAttribute("href", "#");
+    })();
+  </script>
+  <script src="/js/ref-materials.js?v=1"></script>
+</body>
+</html>
