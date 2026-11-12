@@ -1074,6 +1074,63 @@ exports.adminPauseActiveSession = async (req, res) => {
   }
 };
 
+/**
+ * POST /admin/active-sessions/:sessionId/unblock — зняти наслідки виходів з повноекранного режиму:
+ * лічильник попереджень обнуляється; якщо тест уже анульовано — анулювання скасовується і сесія знову активна
+ * (час, що минув від анулювання, учневі повертається).
+ */
+exports.adminUnblockSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    const session = await Session.findById(sessionId)
+      .select("userId status isFinished annulled finishedAt currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt computerNumber")
+      .lean();
+    if (!session) return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+
+    const finished = session.isFinished || session.status === "finished";
+    if (finished && !session.annulled) {
+      return res.status(400).json({ success: false, message: "Сесію вже завершено — розблокувати можна лише анульований тест" });
+    }
+
+    const $set = { fullscreenExitCount: 0 };
+    const restored = !!session.annulled;
+    if (restored) {
+      if (await Session.exists({ userId: session.userId, status: "active", _id: { $ne: session._id } })) {
+        return res.status(409).json({ success: false, message: "Учень уже розпочав нову сесію — цю розблокувати не можна" });
+      }
+      const now = Date.now();
+      const lostMs = session.finishedAt ? Math.max(0, now - new Date(session.finishedAt).getTime()) : 0;
+      const deadline = sessionBlockDeadlineMs({ ...session, pausedAt: null });
+      if (deadline != null && lostMs) {
+        $set[Number(session.currentBlock) === 2 ? "block2EndsAt" : "block1EndsAt"] = new Date(deadline + lostMs);
+      }
+      Object.assign($set, {
+        status: "active",
+        isFinished: false,
+        finishedAt: null,
+        annulled: false,
+        pausedAt: null,
+        scores: null,
+        maxScores: null,
+        scoringBreakdown: null,
+        adminReport: null,
+        subjectResults: null,
+      });
+    }
+    await Session.updateOne({ _id: sessionId }, { $set });
+
+    require("../helpers/realtime").emitToStudents("session-unblock", { sessionId, restored });
+    if (session.computerNumber) require("./computerController").emitComputerState(session.computerNumber);
+    return res.json({ success: true, sessionId, restored });
+  } catch (err) {
+    console.error("[adminUnblockSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
 /** GET /admin/results/:sessionId/details */
 exports.getAdminResultDetails = async (req, res) => {
   try {

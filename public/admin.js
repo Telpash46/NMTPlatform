@@ -3074,10 +3074,11 @@ function pcBrowser(ua) {
 function pcState(c) {
   if (c.blocked) return "blocked";
   if (c.session) return c.session.paused ? "paused" : "test";
+  if (c.annulled) return "annulled";
   return pcIsOnline(c) ? "online" : "offline";
 }
 
-const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", paused: "Сесію призупинено", online: "На зв’язку", offline: "Не на зв’язку" };
+const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", paused: "Сесію призупинено", annulled: "Тест анульовано", online: "На зв’язку", offline: "Не на зв’язку" };
 
 // --- групи комп'ютерів ---
 let pcGroups = []; // [{ id, name }]
@@ -3164,9 +3165,19 @@ function renderComputers() {
       const st = pcState(c);
       const s = c.session;
       const pct = s ? s.progress : 0;
+      // порушення повноекранного режиму: попередження в активній сесії або вже анульований тест
+      const an = !s && c.annulled ? c.annulled : null;
+      const warned = !!s && Number(s.violations) > 0;
+      const viol = warned
+        ? `<div class="pc-viol">⚠ Попереджень за вихід з повноекранного режиму: ${Number(s.violations)}</div>`
+        : an
+        ? `<div class="pc-viol bad">⛔ Тест анульовано за виходи з повноекранного режиму</div>`
+        : "";
       const who = s
         ? `<div class="pc-who"><strong>${escapeCell(s.fullName || s.login)}</strong><span>${escapeCell(s.className || "")} · ${escapeCell(s.login)}</span></div>
            <div class="pc-prog"><div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 12 ? pct + "%" : ""}</div></div><span>${s.answeredCount}/${s.totalQuestions} · блок ${s.currentBlock}${s.inBreak ? " · перерва" : ""}${s.paused ? " · пауза" : ""}</span></div>`
+        : an
+        ? `<div class="pc-who"><strong>${escapeCell(an.fullName || an.login)}</strong><span>${escapeCell(an.className || "")} · ${escapeCell(an.login)}</span></div>`
         : c.lastUserName || c.lastLogin
         ? `<div class="pc-who muted"><strong>${escapeCell(c.lastUserName || c.lastLogin)}</strong><span>останній вхід · ${escapeCell(c.lastLogin)}</span></div>`
         : `<div class="pc-who muted"><span>Ще ніхто не входив</span></div>`;
@@ -3176,6 +3187,7 @@ function renderComputers() {
           <span class="pc-state pc-state-${st}">${PC_STATE_LABEL[st]}</span>
         </header>
         ${who}
+        ${viol}
         ${c.note ? `<div class="pc-note">📝 ${escapeCell(c.note)}</div>` : ""}
         <div class="pc-meta">
           <span title="Остання активність">⏱ ${escapeCell(pcAgo(c.lastSeenAt))}</span>
@@ -3189,6 +3201,11 @@ function renderComputers() {
         <div class="pc-actions">
           <button type="button" class="pc-act ${c.blocked ? "pc-act-ok" : "pc-act-bad"}" data-act="block">${c.blocked ? "🔓 Розблокувати" : "🔒 Заблокувати"}</button>
           <button type="button" class="pc-act" data-act="note">Нотатка</button>
+          ${
+            (warned || an) && hasPerm("sessions")
+              ? `<button type="button" class="pc-act pc-act-ok" data-act="unblock">${an ? "✅ Розблокувати тест" : "✅ Зняти попередження"}</button>`
+              : ""
+          }
           ${
             s && hasPerm("sessions")
               ? `<button type="button" class="pc-act ${s.paused ? "pc-act-ok" : "pc-act-warn"}" data-act="pause">${s.paused ? "▶ Продовжити сесію" : "⏸ Призупинити сесію"}</button>`
@@ -3388,6 +3405,19 @@ pcGrid?.addEventListener("click", async (e) => {
     } else if (act === "reset") {
       if (!window.confirm(`Попросити комп'ютер № ${c.number} ввести номер заново?`)) return;
       await pcApi(`/admin/computers/${encodeURIComponent(c.id)}/reset`, "POST", {});
+    } else if (act === "unblock" && (c.session || c.annulled)) {
+      const restoring = !c.session;
+      const target = c.session || c.annulled;
+      const name = target.fullName || target.login;
+      const question = restoring
+        ? `Розблокувати тест учня ${name} на ПК № ${c.number}?\n\n` +
+          "• анулювання буде скасовано, учень продовжить з того самого місця;\n" +
+          "• збережені відповіді лишаються, попередження обнуляються;\n" +
+          "• час, що минув після анулювання, учневі повертається."
+        : `Зняти попередження з учня ${name} на ПК № ${c.number}? Лічильник виходів з повноекранного режиму обнулиться.`;
+      if (!window.confirm(question)) return;
+      await pcApi(`/admin/active-sessions/${encodeURIComponent(target.sessionId)}/unblock`, "POST", {});
+      showToast(restoring ? `Тест на ПК № ${c.number} розблоковано` : `Попередження на ПК № ${c.number} знято`, "success");
     } else if (act === "pause" && c.session) {
       const next = !c.session.paused;
       await pcApi(`/admin/active-sessions/${encodeURIComponent(c.session.sessionId)}/pause`, "POST", { paused: next });

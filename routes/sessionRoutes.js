@@ -40,6 +40,7 @@ const {
   getAdminActiveSessions,
   adminFinishActiveSession,
   adminPauseActiveSession,
+  adminUnblockSession,
   adminSetTimer,
   getAdminStats,
   getPeriods,
@@ -105,6 +106,7 @@ router.get("/admin/results-lite", can("results.view"), (req, res) => serveCached
 router.get("/admin/active-sessions", can("sessions.view"), getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", can("sessions"), adminFinishActiveSession);
 router.post("/admin/active-sessions/:sessionId/pause", can("sessions"), adminPauseActiveSession);
+router.post("/admin/active-sessions/:sessionId/unblock", can("sessions"), adminUnblockSession);
 router.get("/admin/results/:sessionId/details", can("results.view"), (req, res) => serveCached(req, res, getAdminResultDetails, "details"));
 router.post("/admin/results/:sessionId/grade-question", can("results.grade"), postGradeQuestionForSession);
 router.post("/admin/results/:sessionId/grade-question-pair", can("results.grade"), postGradeQuestionPairForSession);

@@ -2672,6 +2672,16 @@ var studentId;
         if (!e || e.testingOpen !== false || isServiceTestAccount()) return;
         handleSessionClosed("Тестування закрито адміністратором. Вашу сесію завершено, збережені відповіді зараховано.");
       });
+      // інструктор зняв попередження або розблокував анульований тест
+      channel.bind("session-unblock", (e) => {
+        if (!e || !sessionId || String(e.sessionId) !== String(sessionId)) return;
+        if (e.restored) {
+          restoreAfterUnblock();
+          return;
+        }
+        if (fullscreenSessionRow) fullscreenSessionRow.fullscreenExitCount = 0;
+        showToast("Інструктор зняв попередження. Працюйте далі.");
+      });
       // адмін призупинив або продовжив саме цю сесію
       channel.bind("session-pause", (e) => {
         if (!e || !sessionId || String(e.sessionId) !== String(sessionId)) return;
@@ -2876,7 +2886,34 @@ var studentId;
     } catch (_) {}
   }
 
+  /* ---------- розблокування анульованого тесту інструктором ---------- */
+  let annulWatchId = null;
+
+  /** Тест знову активний: повертаємо сесію в браузер і перезавантажуємо сторінку — вона відкриється на тому ж місці. */
+  function restoreAfterUnblock() {
+    if (annulWatchId) clearInterval(annulWatchId);
+    try {
+      localStorage.setItem("currentSessionId", String(sessionId));
+      localStorage.setItem("currentBlock", String(currentBlock));
+    } catch (_) {}
+    window.location.reload();
+  }
+
+  /** Запасний шлях без WebSocket: поки показано «Тест анульовано», час від часу питаємо сервер. */
+  function startAnnulledUnblockWatch() {
+    if (annulWatchId || !sessionId) return;
+    annulWatchId = setInterval(async () => {
+      try {
+        const r = await fetch(`/session/${sessionId}`, { cache: "no-store" });
+        const d = await r.json();
+        const s = d && d.success ? d.session : null;
+        if (s && !s.annulled && !s.isFinished && s.status !== "finished") restoreAfterUnblock();
+      } catch (_) {}
+    }, 5000);
+  }
+
   function applyAnnulledFullscreenUi() {
+    startAnnulledUnblockWatch();
     testAnnulledByFullscreen = true;
     if (els.finishBtn) els.finishBtn.disabled = true;
     teardownFullscreenAntiCheatListeners();

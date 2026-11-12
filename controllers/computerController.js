@@ -14,7 +14,7 @@ const rt = require("../helpers/realtime");
 const ONLINE_MS = 75 * 1000; // запасний критерій «на зв'язку», коли WebSocket вимкнено
 
 /** Одна картка комп'ютера (однакова для списку й подій). */
-function buildComputerRow(c, session) {
+function buildComputerRow(c, session, annulled) {
   const last = c.lastSeenAt ? new Date(c.lastSeenAt).getTime() : 0;
   return {
     id: String(c._id),
@@ -31,7 +31,35 @@ function buildComputerRow(c, session) {
     lastLogin: c.lastLogin || "",
     lastUserName: c.lastUserName || "",
     session: session || null,
+    // нещодавно анульований тест на цьому ПК (поки немає нової активної сесії) — його можна розблокувати
+    annulled: session ? null : annulled || null,
   };
+}
+
+const ANNULLED_SHOW_MS = 6 * 3600 * 1000;
+
+function annulledFilter(extra) {
+  return { status: "finished", annulled: true, finishedAt: { $gt: new Date(Date.now() - ANNULLED_SHOW_MS) }, ...extra };
+}
+
+function annulledBrief(s) {
+  const u = s.userId || {};
+  return {
+    sessionId: String(s._id),
+    login: u.login || "",
+    fullName: `${u.surname || ""} ${u.name || ""}`.trim(),
+    className: u.class || "",
+    finishedAt: s.finishedAt || null,
+  };
+}
+
+async function annulledSessionFor(number) {
+  const s = await Session.findOne(annulledFilter({ computerNumber: number }))
+    .select("userId finishedAt")
+    .populate("userId", "login surname name class")
+    .sort({ finishedAt: -1 })
+    .lean();
+  return s ? annulledBrief(s) : null;
 }
 
 /** Коротка інформація про активну сесію на комп'ютері (без читання питань). */
@@ -47,6 +75,7 @@ function sessionBrief(s) {
     currentBlock: Number(s.currentBlock) || 1,
     inBreak: !!s.inBreak,
     paused: !!s.pausedAt,
+    violations: Number(s.fullscreenExitCount) || 0, // попередження за вихід з повноекранного режиму
     answeredCount: answered,
     totalQuestions: total,
     progress: total ? Math.round((answered / total) * 100) : 0,
@@ -56,7 +85,7 @@ function sessionBrief(s) {
 
 async function activeSessionFor(number) {
   const s = await Session.findOne({ status: "active", computerNumber: number })
-    .select("userId currentBlock inBreak pausedAt startedAt answers questionsTotal")
+    .select("userId currentBlock inBreak pausedAt fullscreenExitCount startedAt answers questionsTotal")
     .populate("userId", "login surname name class")
     .sort({ startedAt: -1 })
     .lean();
@@ -69,7 +98,9 @@ async function emitComputerState(number, extra) {
     if (!number || isHiddenComputer(number)) return;
     const c = await Computer.findOne({ number }).lean();
     if (!c) return;
-    rt.emitToAdmin("computer", { ...buildComputerRow(c, await activeSessionFor(number)), ...(extra || {}) });
+    const session = await activeSessionFor(number);
+    const annulled = session ? null : await annulledSessionFor(number);
+    rt.emitToAdmin("computer", { ...buildComputerRow(c, session, annulled), ...(extra || {}) });
   } catch (e) {
     console.error("[emitComputerState]", e.message);
   }
@@ -134,15 +165,24 @@ exports.realtimeAuth = (req, res) => {
 /** GET /admin/computers — швидкий список (один легкий запит + активні сесії без питань) */
 exports.getComputers = async (_req, res) => {
   try {
-    const [computers, groups, active] = await Promise.all([
+    const [computers, groups, active, annulledList] = await Promise.all([
       Computer.find().lean(),
       listGroups(),
       Session.find({ status: "active", computerNumber: { $ne: "" } })
-        .select("userId computerNumber currentBlock inBreak pausedAt startedAt answers questionsTotal")
+        .select("userId computerNumber currentBlock inBreak pausedAt fullscreenExitCount startedAt answers questionsTotal")
         .populate("userId", "login surname name class")
         .sort({ startedAt: -1 })
         .lean(),
+      Session.find(annulledFilter({ computerNumber: { $ne: "" } }))
+        .select("userId computerNumber finishedAt")
+        .populate("userId", "login surname name class")
+        .sort({ finishedAt: -1 })
+        .lean(),
     ]);
+    const annulledByNumber = new Map();
+    annulledList.forEach((s) => {
+      if (!annulledByNumber.has(s.computerNumber)) annulledByNumber.set(s.computerNumber, annulledBrief(s));
+    });
     const byNumber = new Map();
     active.forEach((s) => {
       if (!byNumber.has(s.computerNumber)) byNumber.set(s.computerNumber, sessionBrief(s));
@@ -150,7 +190,7 @@ exports.getComputers = async (_req, res) => {
     const rows = computers
       .filter((c) => !isHiddenComputer(c.number))
       .sort((a, b) => String(a.number).localeCompare(String(b.number), "uk", { numeric: true, sensitivity: "base" }))
-      .map((c) => buildComputerRow(c, byNumber.get(c.number)));
+      .map((c) => buildComputerRow(c, byNumber.get(c.number), annulledByNumber.get(c.number)));
     res.set("Cache-Control", "no-store");
     res.json({ success: true, computers: rows, groups });
   } catch (err) {

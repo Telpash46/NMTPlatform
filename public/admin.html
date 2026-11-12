@@ -2829,6 +2829,11 @@
     .pc-state-online { color: var(--success); background: var(--success-soft); }
     .pc-state-test { color: var(--primary); background: var(--primary-soft); }
     .pc-paused { border-top-color: #f5a623; }
+    .pc-annulled { border-top-color: var(--danger); }
+    .pc-state-annulled { color: var(--danger); background: var(--danger-soft); }
+    .pc-viol { font-size: 0.8rem; font-weight: 700; color: #9a6700; background: #ffe9b0; border-radius: 8px; padding: 6px 10px; }
+    .dark .pc-viol { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
+    .pc-viol.bad { color: var(--danger); background: var(--danger-soft); }
     .pc-state-paused { color: #9a6700; background: #ffe9b0; }
     .dark .pc-state-paused { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
     .pc-act.pc-act-warn { color: #9a6700; border-color: #f0c36d; }
@@ -3745,7 +3750,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-gate1"></script>
+  <script defer src="/admin.js?v=20261112-unblock1"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

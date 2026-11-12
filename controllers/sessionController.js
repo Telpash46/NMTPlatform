@@ -1226,9 +1226,14 @@ exports.reportFullscreenExit = async (req, res) => {
     }
 
     const count = updated.fullscreenExitCount || 0;
+    // адмінка одразу бачить попередження / анулювання на картці комп'ютера
+    const notifyComputer = () => {
+      if (updated.computerNumber) require("./computerController").emitComputerState(updated.computerNumber);
+    };
     /** Два виходи з попередженням; третій вихід — анулювання сесії. */
     const FULLSCREEN_EXITS_BEFORE_ANNUL = 3;
     if (count < FULLSCREEN_EXITS_BEFORE_ANNUL) {
+      notifyComputer();
       return res.json({
         success: true,
         violationCount: count,
@@ -1237,6 +1242,7 @@ exports.reportFullscreenExit = async (req, res) => {
     }
 
     const payload = await persistAnnulledSessionDoc(updated);
+    notifyComputer();
     return res.json(payload);
   } catch (err) {
     console.error("[reportFullscreenExit]", err);
