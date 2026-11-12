@@ -10,6 +10,7 @@ const Session = require("../models/Session");
 const ComputerGroup = require("../models/ComputerGroup");
 const { normalizeComputerNumber, touchComputer, isHiddenComputer } = require("../helpers/computers");
 const rt = require("../helpers/realtime");
+const { staffFromRequest } = require("../helpers/adminAuth");
 
 const ONLINE_MS = 75 * 1000; // запасний критерій «на зв'язку», коли WebSocket вимкнено
 
@@ -128,15 +129,28 @@ exports.registerComputer = async (req, res) => {
   }
 };
 
-/** POST /realtime/auth — авторизація presence-каналу (форма від pusher-js: socket_id, channel_name, + параметри) */
-exports.realtimeAuth = (req, res) => {
+/**
+ * POST /realtime/auth — підтвердження підписки (форма від pusher-js: socket_id, channel_name, + параметри):
+ *  - приватний канал адмінки та вхід у presence «як адмін» — лише з cookie адмінки;
+ *  - presence для комп'ютера учня — за номером комп'ютера.
+ */
+exports.realtimeAuth = async (req, res) => {
   try {
     const socketId = String(req.body.socket_id || "");
     const channel = String(req.body.channel_name || "");
-    if (!socketId || channel !== rt.PRESENCE_CHANNEL) return res.status(403).json({ error: "forbidden" });
+    if (!socketId) return res.status(403).json({ error: "forbidden" });
+
+    if (channel === rt.ADMIN_CHANNEL) {
+      if (!(await staffFromRequest(req))) return res.status(403).json({ error: "forbidden" });
+      const auth = rt.authorizeAdminChannel(socketId);
+      if (!auth) return res.status(503).json({ error: "realtime disabled" });
+      return res.json(auth);
+    }
+    if (channel !== rt.PRESENCE_CHANNEL) return res.status(403).json({ error: "forbidden" });
 
     let presence;
     if (String(req.body.type || "") === "admin") {
+      if (!(await staffFromRequest(req))) return res.status(403).json({ error: "forbidden" });
       presence = { user_id: `admin-${socketId}`, user_info: { t: "admin" } };
     } else {
       const number = normalizeComputerNumber(req.body.number);

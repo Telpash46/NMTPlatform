@@ -12,12 +12,26 @@ const AppSecret = require("../models/AppSecret");
 /** Захищений обліковий запис: інші адміністратори не можуть його змінити чи видалити. */
 const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "pash7750@gmail.com").trim().toLowerCase();
 
-/** Вбудований службовий вхід (login "admin"), не має запису в БД. */
+/**
+ * Вбудований службовий вхід (login "admin"), не має запису в БД. Працює лише тоді, коли пароль задано
+ * змінною середовища BUILTIN_ADMIN_PASSWORD (щонайменше 8 символів); без неї такого входу немає.
+ */
 const BUILTIN_ADMIN_ID = "admin";
+const BUILTIN_ADMIN_PASSWORD = String(process.env.BUILTIN_ADMIN_PASSWORD || "");
+
+function builtinAdminEnabled() {
+  return BUILTIN_ADMIN_PASSWORD.length >= 8;
+}
+
+function checkBuiltinAdminPassword(password) {
+  if (!builtinAdminEnabled()) return false;
+  const digest = (v) => crypto.createHash("sha256").update(String(v)).digest();
+  return crypto.timingSafeEqual(digest(password), digest(BUILTIN_ADMIN_PASSWORD));
+}
 
 const PERMISSIONS = {
   exam: "Доступ учнів: відкриття та закриття тестування, перегляд варіанта й кодів етапів",
-  "exam.config": "Доступ учнів: зміна варіанта та кодів етапів",
+  "exam.config": "Доступ учнів: зміна варіанта та кодів етапів, розбір помилок",
   "sessions.view": "Активні сесії: перегляд",
   sessions: "Активні сесії: завершення, таймер",
   students: "Учні: імпорт, облікові записи, картки",
@@ -104,12 +118,14 @@ function sign(body, secret) {
   return crypto.createHmac("sha256", secret).update(body).digest("base64url");
 }
 
-async function createToken(userId) {
-  const body = Buffer.from(JSON.stringify({ u: String(userId), e: Date.now() + SESSION_TTL_MS })).toString("base64url");
+/** Підписаний токен із довільними полями та строком дії. */
+async function signToken(payload, ttlMs) {
+  const body = Buffer.from(JSON.stringify({ ...payload, e: Date.now() + ttlMs })).toString("base64url");
   return `${body}.${sign(body, await getSecret())}`;
 }
 
-async function readToken(token) {
+/** Вміст токена, якщо підпис правильний і строк не минув; інакше null. */
+async function verifyToken(token) {
   const [body, mac] = String(token || "").split(".");
   if (!body || !mac) return null;
   const expected = Buffer.from(sign(body, await getSecret()));
@@ -117,11 +133,21 @@ async function readToken(token) {
   if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
   try {
     const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    if (!data || !data.u || !(Number(data.e) > Date.now())) return null;
-    return String(data.u);
+    if (!data || typeof data !== "object" || !(Number(data.e) > Date.now())) return null;
+    return data;
   } catch (_) {
     return null;
   }
+}
+
+function createToken(userId) {
+  return signToken({ u: String(userId) }, SESSION_TTL_MS);
+}
+
+/** Cookie адмінки: лише токени з полем u (токен розбору учня має інше поле й сюди не підійде). */
+async function readToken(token) {
+  const data = await verifyToken(token);
+  return data && data.u ? String(data.u) : null;
 }
 
 function readCookie(req, name) {
@@ -164,6 +190,7 @@ function forgetStaff(id) {
 
 async function loadStaff(userId) {
   if (userId === BUILTIN_ADMIN_ID) {
+    if (!builtinAdminEnabled()) return null; // вхід вимкнено — старі cookie теж не діють
     return staffFrom({ id: BUILTIN_ADMIN_ID, login: "admin", name: "Адміністратор", role: "admin" });
   }
   if (!mongoose.isValidObjectId(userId)) return null;
@@ -175,11 +202,16 @@ async function loadStaff(userId) {
   return staff;
 }
 
+/** Обліковий запис адмінки за cookie запиту або null. */
+async function staffFromRequest(req) {
+  const userId = await readToken(readCookie(req, COOKIE_NAME));
+  return userId ? loadStaff(userId) : null;
+}
+
 /** Усі /admin/* запити: лише для тих, хто увійшов як адміністратор. Кладе обліковий запис у req.staff. */
 async function requireStaff(req, res, next) {
   try {
-    const userId = await readToken(readCookie(req, COOKIE_NAME));
-    const staff = userId ? await loadStaff(userId) : null;
+    const staff = await staffFromRequest(req);
     if (!staff) {
       return res.status(401).json({ success: false, code: "auth", message: "Увійдіть до адмін-панелі знову" });
     }
@@ -251,6 +283,12 @@ module.exports = {
   setAuthCookie,
   clearAuthCookie,
   requireStaff,
+  signToken,
+  verifyToken,
+  readCookie,
+  cookieAttrs,
+  staffFromRequest,
+  checkBuiltinAdminPassword,
   can,
   hasPermission,
   staffForClient,

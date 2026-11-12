@@ -48,6 +48,20 @@ async function setTestingOpen(open) {
   );
 }
 
+/** «Розбір помилок» увімкнено адміністратором (діє лише поки тестування закрите). */
+async function getReviewOpen() {
+  const doc = await ExamSettings.findById("singleton").lean();
+  return !!(doc && doc.reviewOpen);
+}
+
+async function setReviewOpen(open) {
+  await ExamSettings.findOneAndUpdate(
+    { _id: "singleton" },
+    { $set: { reviewOpen: !!open } },
+    { upsert: true, setDefaultsOnInsert: true }
+  );
+}
+
 /** Варіант, у який входять учні (1, 2 або створений в адмінці) — задає адміністратор. */
 async function getStudentVariant() {
   const doc = await ExamSettings.findById("singleton").lean();
@@ -65,6 +79,8 @@ async function setStudentVariant(variant) {
 module.exports = {
   getTestingOpen,
   setTestingOpen,
+  getReviewOpen,
+  setReviewOpen,
   getStudentVariant,
   setStudentVariant,
   getAccessCodes,

@@ -33,7 +33,7 @@ exports.login = async (req, res) => {
     }
 
     // Службовий вхід в адмінку без прив'язки до БД користувачів.
-    if (login === "admin" && passwordText === "12345678") {
+    if (login === "admin" && adminAuth.checkBuiltinAdminPassword(passwordText)) {
       const staff = await staffSession(req, res, adminAuth.BUILTIN_ADMIN_ID, "admin", "admin");
       return res.json({
         success: true,

@@ -16,6 +16,8 @@ const { buildStudentCardsPdf, resolveSiteUrl } = require("../helpers/studentCard
 const ExamSettings = require("../models/ExamSettings");
 const {
   getTestingOpen,
+  getReviewOpen,
+  setReviewOpen,
   setTestingOpen,
   getStudentVariant,
   setStudentVariant,
@@ -281,6 +283,9 @@ function mapQuestionOptions(list) {
     )
     .slice(0, 40);
 }
+
+exports.buildDetailedAnswersFromSession = buildDetailedAnswersFromSession;
+exports.getSessionAnswersObject = getSessionAnswersObject;
 
 function buildDetailedAnswersFromSession(session) {
   const answersMap = getSessionAnswersObject(session);
@@ -2053,6 +2058,7 @@ exports.getExamSettings = async (req, res) => {
     res.json({
       success: true,
       testingOpen: !!doc.testingOpen,
+      reviewOpen: !!doc.reviewOpen,
       studentVariant: normalizeVariantNumber(doc.studentVariant),
       // коди етапів бачать лише ролі, що керують доступом учнів
       ...(adminAuth.hasPermission(req, "exam") ? await getAccessCodes() : {}),
@@ -2082,7 +2088,7 @@ async function finishStudentSessionsOnClose() {
   return ids.length;
 }
 
-/** POST /admin/exam-settings — body: { open?: boolean, variant?: number } (змінюється лише передане) */
+/** POST /admin/exam-settings — body: { open?: boolean, variant?: number, review?: boolean } (змінюється лише передане) */
 exports.postExamSettings = async (req, res) => {
   try {
     const body = req.body || {};
@@ -2090,6 +2096,14 @@ exports.postExamSettings = async (req, res) => {
     if (hasVariant && !adminAuth.hasPermission(req, "exam.config")) {
       return res.status(403).json({ success: false, code: "forbidden", message: "Ваша роль не може змінювати варіант для учнів" });
     }
+    const hasReview = typeof body.review === "boolean";
+    if (hasReview && !adminAuth.hasPermission(req, "exam.config")) {
+      return res.status(403).json({ success: false, code: "forbidden", message: "Ваша роль не може керувати розбором помилок" });
+    }
+    if (hasReview && body.review && typeof body.open !== "boolean" && (await getTestingOpen())) {
+      return res.status(400).json({ success: false, message: "Спершу закрийте тестування — розбір помилок працює лише після нього" });
+    }
+    const rt = require("../helpers/realtime");
     let finishedSessions = 0;
     if (hasVariant) {
       // дозволені вбудовані 1 і 2 або варіант, створений у «Створення тестів»
@@ -2112,20 +2126,27 @@ exports.postExamSettings = async (req, res) => {
         }
       }
     }
-    // запит лише з варіантом не повинен закривати тестування
-    if (typeof body.open === "boolean" || !hasVariant) {
+    // запит лише з варіантом або розбором не повинен закривати тестування
+    if (typeof body.open === "boolean" || (!hasVariant && !hasReview)) {
       const open = !!body.open;
       const wasOpen = await getTestingOpen();
       await setTestingOpen(open);
       // тестування було відкрите й закривається — учнів «викидає»: їхні сесії завершуються
       if (wasOpen && !open) finishedSessions = await finishStudentSessionsOnClose();
       // сторінка входу миттєво показує/ховає банер «Тестування закрито», сторінка тесту — повертає на вхід
-      require("../helpers/realtime").emitToStudents("exam-gate", { testingOpen: open });
+      // відкриття тестування вимикає розбір помилок: правильні відповіді не повинні бути доступні під час тесту
+      if (open && (await getReviewOpen())) await setReviewOpen(false);
+      rt.emitToStudents("exam-gate", { testingOpen: open, reviewOpen: !open && (await getReviewOpen()) });
+    }
+    if (hasReview && !(await getTestingOpen())) {
+      await setReviewOpen(body.review);
+      rt.emitToStudents("review-gate", { reviewOpen: !!body.review }); // сторінка входу показує / ховає форму розбору
     }
     if (hasVariant) await setStudentVariant(body.variant);
     res.json({
       success: true,
       testingOpen: await getTestingOpen(),
+      reviewOpen: await getReviewOpen(),
       studentVariant: await getStudentVariant(),
       finishedSessions,
     });
@@ -2170,7 +2191,8 @@ exports.postExamCodes = async (req, res) => {
 exports.getExamStatusPublic = async (_req, res) => {
   try {
     const testingOpen = await getTestingOpen();
-    res.json({ testingOpen });
+    // розбір помилок доступний лише поки тестування закрите
+    res.json({ testingOpen, reviewOpen: !testingOpen && (await getReviewOpen()) });
   } catch (err) {
     console.error("[getExamStatusPublic]", err);
     res.status(500).json({ testingOpen: false });

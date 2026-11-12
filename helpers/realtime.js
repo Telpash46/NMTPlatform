@@ -7,9 +7,10 @@
  *   PUSHER_APP_ID, PUSHER_KEY, PUSHER_SECRET, PUSHER_CLUSTER
  * Без них все вимкнено, і адмінка працює як раніше (опитування раз на кілька секунд).
  *
- * У подіях лише числа й id сесії (без ПІБ) — канал публічний.
+ * Канал адмінки приватний (префікс private-): підписку підтверджує сервер лише для тих, хто увійшов в адмінку
+ * (POST /realtime/auth). Канал учнів публічний — у його подіях лише числа й id сесії.
  */
-const CHANNEL = "admin-progress";
+const CHANNEL = "private-admin-progress";
 const STUDENT_CHANNEL = "exam-timer"; // публічний канал для сторінки учня (таймер, дострокове завершення)
 
 let pusherInstance; // undefined = ще не ініціалізовано; false = вимкнено
@@ -143,7 +144,14 @@ function authorizePresence(socketId, channelName, presenceData) {
 }
 
 const PRESENCE_CHANNEL = "presence-pc";
-/** Подія для адмінки (канал admin-progress). */
+
+/** Підпис для приватного каналу адмінки; null, якщо Pusher вимкнено. */
+function authorizeAdminChannel(socketId) {
+  const p = getPusher();
+  if (!p) return null;
+  return p.authorizeChannel(socketId, CHANNEL);
+}
+/** Подія для адмінки (приватний канал private-admin-progress). */
 function emitToAdmin(event, payload) {
   emit(event, payload, CHANNEL);
 }
@@ -156,5 +164,7 @@ module.exports = {
   emitToAdmin,
   publishSession,
   authorizePresence,
+  authorizeAdminChannel,
   PRESENCE_CHANNEL,
+  ADMIN_CHANNEL: CHANNEL,
 };

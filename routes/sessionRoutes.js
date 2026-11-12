@@ -64,6 +64,13 @@ const {
 
 router.get("/exam-status", getExamStatusPublic);
 
+// «Розбір помилок» для учнів (діє лише коли його ввімкнено в адмінці, а тестування закрите)
+const review = require("../controllers/reviewController");
+router.post("/review/login", review.login);
+router.post("/review/logout", review.logout);
+router.get("/review/sessions", review.requireReview, review.listSessions);
+router.get("/review/sessions/:id", review.requireReview, review.getSession);
+
 // Усе під /admin/ — лише для адміністраторів, що увійшли; далі кожен маршрут вимагає право своєї ролі
 // (див. helpers/adminAuth.js). Маршрути без can(...) доступні будь-якій ролі адмінки.
 router.use("/admin", requireStaff);

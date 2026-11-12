@@ -1717,11 +1717,64 @@ async function loadExamGate() {
     if (examCloseBtn) examCloseBtn.disabled = !open;
     if (data.success) renderStudentVariant(data.studentVariant);
     if (data.success) renderExamCodes(data);
+    if (data.success) renderReviewGate(!!open, !!data.reviewOpen);
   } catch (e) {
     console.error(e);
     examGateStatus.textContent = "Не вдалося отримати статус.";
   }
 }
+
+/* --- Розбір помилок для учнів (діє, лише поки тестування закрите) --- */
+const reviewToggleBtn = document.getElementById("reviewToggleBtn");
+let reviewGateOn = false;
+
+function renderReviewGate(testingOpen, reviewOpen) {
+  reviewGateOn = reviewOpen && !testingOpen;
+  const status = document.getElementById("reviewStatus");
+  if (status) {
+    status.textContent = testingOpen
+      ? "Розбір недоступний, поки тестування відкрите."
+      : reviewGateOn
+      ? "Розбір відкрито: учні можуть увійти й переглянути свої помилки."
+      : "Розбір закрито: учні бачать лише повідомлення «Тестування закрито».";
+  }
+  document.getElementById("reviewDot")?.classList.toggle("ok", reviewGateOn);
+  if (reviewToggleBtn) {
+    reviewToggleBtn.textContent = reviewGateOn ? "Закрити розбір помилок" : "Відкрити розбір помилок";
+    reviewToggleBtn.classList.toggle("danger", reviewGateOn);
+    reviewToggleBtn.classList.toggle("success", !reviewGateOn);
+    reviewToggleBtn.disabled = testingOpen;
+    reviewToggleBtn.title = testingOpen ? "Спершу закрийте тестування" : "";
+  }
+}
+
+reviewToggleBtn?.addEventListener("click", async () => {
+  const next = !reviewGateOn;
+  const question = next
+    ? "Відкрити розбір помилок?\n\n" +
+      "Наслідки:\n" +
+      "• на сторінці входу з'явиться форма «Розбір помилок»;\n" +
+      "• кожен учень зі своїм логіном і паролем побачить свої відповіді та ПРАВИЛЬНІ відповіді на всі питання;\n" +
+      "• після цього цей варіант тесту вже не можна вважати таємним;\n" +
+      "• розбір вимкнеться сам, щойно тестування буде відкрито."
+    : "Закрити розбір помилок?\n\nУчні більше не зможуть увійти в розбір, а ті, хто зараз його переглядає, повернуться на сторінку входу.";
+  if (!window.confirm(question)) return;
+  reviewToggleBtn.disabled = true;
+  try {
+    const res = await fetch("/admin/exam-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ review: next }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    showToast(next ? "Розбір помилок відкрито" : "Розбір помилок закрито", "success");
+  } catch (e) {
+    console.error(e);
+    alert(e.message || "Не вдалося змінити режим розбору");
+  }
+  await loadExamGate();
+});
 
 /* --- Коди доступу до етапів --- */
 const examCodesForm = document.getElementById("examCodesForm");
@@ -1866,6 +1919,7 @@ const EXAM_OPEN_CONFIRM =
   "Відкрити тестування?\n\n" +
   "Наслідки:\n" +
   "• учні зможуть увійти та розпочати тест;\n" +
+  "• розбір помилок, якщо він був відкритий, вимкнеться;\n" +
   "• на сторінці входу зникне повідомлення «Тестування закрито» — форма входу з'явиться сама.";
 
 function examCloseConfirmText() {

@@ -450,11 +450,23 @@ function resolveSessionId(session) {
   return "";
 }
 
+/** Поля сесії, яких браузер учня бачити не повинен: знімок питань із відповідями, бали, звіт для адмінки. */
+const SESSION_PRIVATE_FIELDS = [
+  "questions",
+  "adminReport",
+  "subjectResults",
+  "scores",
+  "maxScores",
+  "scoringBreakdown",
+  "manualReview",
+];
+
 async function attachElectiveName(session) {
   const plain =
     session && typeof session.toJSON === "function"
       ? session.toJSON()
       : { ...session };
+  SESSION_PRIVATE_FIELDS.forEach((f) => delete plain[f]);
   const eid = plain.electiveSubjectId;
   if (!eid || !mongoose.isValidObjectId(String(eid))) {
     return { ...plain, electiveSubject: "" };

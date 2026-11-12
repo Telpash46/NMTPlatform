@@ -35,8 +35,10 @@ function createApp() {
     });
   }
 
-  app.get("/api/debug/questions", getDebugQuestions);
-  app.get("/api/debug/block1", getDebugBlock1);
+  // повертають питання разом із правильними відповідями — лише для адмінки з правом «Створення тестів»
+  const { requireStaff, can } = require("./helpers/adminAuth");
+  app.get("/api/debug/questions", requireStaff, can("tests"), getDebugQuestions);
+  app.get("/api/debug/block1", requireStaff, can("tests"), getDebugBlock1);
 
   const publicPath = path.join(__dirname, "public");
   const refMaterialsPath = path.join(__dirname, "docs", "ref");

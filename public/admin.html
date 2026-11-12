@@ -3128,6 +3128,21 @@
           </div>
 
           <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-strong);">
+            <h3 class="card-title" style="font-size: 1rem;">Розбір помилок для учнів</h3>
+            <p class="card-desc">
+              Коли тестування <strong>закрите</strong>, на сторінці входу замість повідомлення «Тестування закрито»
+              з'являється форма «Розбір помилок». Учень входить своїм логіном і паролем та бачить свої відповіді,
+              правильні відповіді й бали. Якщо він писав тест кілька разів (навіть під різними логінами, але з тим самим
+              прізвищем та ім'ям) — обирає, яке тестування переглянути. Відкриття тестування вимикає розбір.
+            </p>
+            <div class="gate-pill"><span class="dot" id="reviewDot"></span><span id="reviewStatus">Завантаження...</span></div>
+            <div class="btn-row">
+              <button type="button" id="reviewToggleBtn" class="btn-admin" data-perm="exam.config">Відкрити розбір помилок</button>
+            </div>
+            <p class="card-desc hidden" data-exam-readonly-note>Лише перегляд: керувати розбором може адміністратор.</p>
+          </div>
+
+          <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-strong);">
             <h3 class="card-title" style="font-size: 1rem;">Варіант для учнів</h3>
             <p class="card-desc">
               Усі учні входять і починають тест саме в цьому варіанті — на сторінці входу вони його не обирають.
@@ -3750,7 +3765,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-unblock1"></script>
+  <script defer src="/admin.js?v=20261112-review1"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

@@ -6,11 +6,24 @@ const adminView = document.getElementById("adminView");
 const adminToggle = document.getElementById("adminToggle");
 const adminLoginForm = document.getElementById("adminLoginForm");
 
+const reviewForm = document.getElementById("reviewForm");
+let examClosed = false;
+/** Тестування закрите, а адміністратор увімкнув «Розбір помилок»: замість банера — форма входу в розбір. */
+let reviewMode = false;
+
 /* «Тестування закрито» показуємо ЗАМІСТЬ форми учня — лише коли сервер підтвердив, що воно справді закрите. */
-function setExamClosedBanner(closed) {
-  document.getElementById("examClosedBanner")?.classList.toggle("hidden", !closed);
-  loginForm.classList.toggle("hidden", closed);
-  if (closed && !isAdminView()) message.textContent = "";
+function setExamClosedBanner(closed, reviewOpen) {
+  const wasReview = reviewMode;
+  examClosed = !!closed;
+  if (typeof reviewOpen === "boolean") reviewMode = reviewOpen;
+  if (!examClosed) reviewMode = false;
+  document.getElementById("examClosedBanner")?.classList.toggle("hidden", !examClosed || reviewMode);
+  reviewForm?.classList.toggle("hidden", !reviewMode);
+  loginForm.classList.toggle("hidden", examClosed);
+  if (examClosed && !isAdminView() && wasReview !== reviewMode) message.textContent = "";
+  // у розборі номер комп'ютера не потрібен (учень може дивитися з дому); поза ним — потрібен, як і раніше
+  if (reviewMode) pcModal?.classList.add("hidden");
+  else if (wasReview && !isAdminView() && !getComputerNumber()) openPcModal();
 }
 
 async function refreshExamStatus() {
@@ -18,7 +31,7 @@ async function refreshExamStatus() {
     const r = await fetch("/exam-status", { cache: "no-store" });
     if (!r.ok) return; // помилка сервера — не стверджуємо, що закрито
     const d = await r.json();
-    if (d && typeof d.testingOpen === "boolean") setExamClosedBanner(!d.testingOpen);
+    if (d && typeof d.testingOpen === "boolean") setExamClosedBanner(!d.testingOpen, !!d.reviewOpen);
   } catch (_) {
     /* ігноруємо — форма лишається активною */
   } finally {
@@ -40,10 +53,35 @@ function showAdminView(on) {
     initGoogleLogin();
     pcModal?.classList.add("hidden"); // адміну номер комп'ютера не потрібен
     setTimeout(() => document.getElementById("adminUsername").focus(), 50);
-  } else if (!getComputerNumber()) {
+  } else if (!getComputerNumber() && !reviewMode) {
     openPcModal();
   }
 }
+
+/* --- Вхід у розбір помилок (тестування закрите, розбір увімкнено адміністратором) --- */
+reviewForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  message.textContent = "";
+  const username = document.getElementById("reviewUsername").value.trim();
+  const password = document.getElementById("reviewPassword").value;
+  try {
+    const response = await fetch("/review/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.success) {
+      window.location.href = "/review.html";
+      return;
+    }
+    message.textContent = data.message || "Невірний логін або пароль";
+    if (data.code === "closed") refreshExamStatus(); // розбір тим часом вимкнули
+  } catch (error) {
+    console.error("Помилка входу в розбір:", error);
+    message.textContent = "Не вдалося виконати вхід";
+  }
+});
 
 adminToggle?.addEventListener("click", () => showAdminView(!isAdminView()));
 document.getElementById("pcAdmin")?.addEventListener("click", () => showAdminView(true));
@@ -353,7 +391,10 @@ async function startPcRealtime() {
       if (e && e.number === getComputerNumber()) showPcBlocked(!!e.blocked);
     });
     ch.bind("exam-gate", (e) => {
-      if (e && typeof e.testingOpen === "boolean") setExamClosedBanner(!e.testingOpen);
+      if (e && typeof e.testingOpen === "boolean") setExamClosedBanner(!e.testingOpen, !!e.reviewOpen);
+    });
+    ch.bind("review-gate", (e) => {
+      if (e && typeof e.reviewOpen === "boolean") setExamClosedBanner(examClosed, e.reviewOpen);
     });
     ch.bind("pc-reset", (e) => {
       if (e && e.number === getComputerNumber()) {
@@ -381,7 +422,10 @@ async function startPcRealtime() {
 document.addEventListener("DOMContentLoaded", () => {
   const n = getComputerNumber();
   if (!n) {
-    openPcModal(); // номера ще немає — обов'язково запитуємо
+    // номера ще немає — обов'язково запитуємо, але спершу з'ясовуємо, чи не відкрито розбір помилок
+    refreshExamStatus().finally(() => {
+      if (!reviewMode && !isAdminView() && !getComputerNumber()) openPcModal();
+    });
   } else {
     updatePcBadge();
     registerComputerOnServer(n);

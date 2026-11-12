@@ -509,7 +509,14 @@ exports.getQuestions = async (req, res) => {
     });
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    return res.json(merged);
+    // правильні відповіді лишаються на сервері — перевірка й підрахунок балів відбуваються тут
+    return res.json(
+      merged.map((q) => {
+        if (!q || typeof q !== "object") return q;
+        const { correct, correctAnswer, correctAnswers, answerKey, ...rest } = q;
+        return rest;
+      })
+    );
   } catch (err) {
     console.error("[getQuestions]", err);
     return res.status(500).json({

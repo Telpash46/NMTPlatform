@@ -38,6 +38,44 @@
         <p class="exam-closed-wait"><span class="exam-closed-dot" aria-hidden="true"></span>Очікуйте на вказівки адміністратора</p>
       </div>
 
+      <!-- Розбір помилок: з'являється замість повідомлення «Тестування закрито», коли адміністратор його ввімкнув -->
+      <form id="reviewForm" class="student-form hidden">
+        <div class="student-form-head">
+          <span class="student-form-line" aria-hidden="true"></span>
+          <span class="student-form-title">Розбір помилок</span>
+          <span class="student-form-line" aria-hidden="true"></span>
+        </div>
+        <p class="student-form-hint" style="margin-top: 0;">Тестування завершено. Увійдіть зі своїм логіном і паролем, щоб переглянути свої відповіді та помилки.</p>
+        <label class="admin-field">
+          <span class="admin-field-label">Логін</span>
+          <span class="admin-field-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4.500 20c1.200-3.600 4-5.500 7.500-5.500s6.300 1.900 7.500 5.500" />
+            </svg>
+            <input type="text" id="reviewUsername" placeholder="Ваш логін" required autocomplete="username" />
+          </span>
+        </label>
+        <label class="admin-field">
+          <span class="admin-field-label">Пароль</span>
+          <span class="admin-field-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.500" y="10.500" width="15" height="10" rx="2.500" />
+              <path d="M8 10.500V7.500a4 4 0 0 1 8 0v3" />
+            </svg>
+            <input type="password" id="reviewPassword" placeholder="Ваш пароль" required autocomplete="current-password" />
+          </span>
+        </label>
+        <button type="submit" class="admin-submit">
+          Переглянути розбір
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="M13 6l6 6-6 6" />
+          </svg>
+        </button>
+        <p class="student-form-hint">Логін і пароль — ті самі, з якими ви проходили тест</p>
+      </form>
+
       <form id="loginForm" class="student-form">
         <div class="student-form-head">
           <span class="student-form-line" aria-hidden="true"></span>
@@ -159,6 +197,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261111-google"></script>
+  <script src="/login.js?v=20261112-review1"></script>
 </body>
 </html>

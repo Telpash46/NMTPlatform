@@ -10,6 +10,8 @@ const examSettingsSchema = new mongoose.Schema(
     /** Коди доступу до етапів; порожньо — діє значення з env / типове (див. helpers/examAccess). */
     stage1Code: { type: String, default: "" },
     stage2Code: { type: String, default: "" },
+    /** «Розбір помилок»: поки тестування закрите, учні можуть увійти й переглянути свої помилки. */
+    reviewOpen: { type: Boolean, default: false },
   },
   { collection: "examsettings" }
 );
