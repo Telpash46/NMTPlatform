@@ -3031,6 +3031,83 @@
       .bulk-bar .btn-admin { flex: 1 1 100%; }
       .toast { left: 8px; right: 8px; bottom: 8px; max-width: none; }
     }
+
+    /* ===== Шкала 100–200: результати учня та активні сесії ===== */
+    .subj-score { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+    .subj-scale { font-size: 0.82rem; font-weight: 800; color: var(--primary); white-space: nowrap; }
+    .subj-scale.muted { color: var(--text-muted); font-weight: 700; }
+    .aj-scale { margin-left: 5px; font-weight: 800; color: var(--primary); white-space: nowrap; }
+    .aj-scale.muted { color: var(--text-muted); font-weight: 700; }
+    .aj-scale-btn {
+      height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .aj-scale-btn:hover { background: var(--primary-soft); color: var(--primary); }
+
+    dialog.adm-scale-dialog {
+      margin: 0 0 0 auto; padding: 0; border: 0; border-left: 1px solid var(--border-strong);
+      width: min(92vw, 400px); max-width: none; height: 100vh; max-height: 100vh;
+      background: var(--surface); color: var(--text); box-shadow: -24px 0 60px rgba(0, 0, 0, 0.4);
+    }
+    dialog.adm-scale-dialog::backdrop { background: rgba(8, 12, 28, 0.55); backdrop-filter: blur(2px); }
+    .adm-scale-card { height: 100%; overflow: auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+    .adm-scale-head { display: flex; align-items: flex-start; gap: 10px; }
+    .adm-scale-head > div { flex: 1; min-width: 0; }
+    .adm-scale-head h3 { margin: 0; font-size: 1.05rem; }
+    .adm-scale-sub { margin: 2px 0 0; color: var(--text-muted); font-size: 0.78rem; }
+    .adm-scale-close {
+      flex: none; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer;
+    }
+    .adm-scale-close:hover { background: var(--primary-soft); color: var(--primary); }
+    .adm-scale-your { display: flex; flex-direction: column; gap: 6px; }
+    .adm-scale-your-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+      padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+      color: inherit; font: inherit; font-size: 0.82rem; text-align: left; cursor: pointer;
+    }
+    .adm-scale-your-row:hover { border-color: var(--border-strong); }
+    .adm-scale-your-row.active { border-color: var(--primary); background: var(--primary-soft); }
+    .adm-scale-name { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .adm-scale-score { flex: none; color: var(--text-muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .adm-scale-score b { color: var(--primary); font-size: 0.95rem; }
+    .adm-scale-score .arrow { margin: 0 4px; opacity: 0.6; }
+    .adm-scale-result {
+      display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-radius: 12px;
+      background: var(--primary-soft); border: 1px solid transparent;
+    }
+    .adm-scale-result.empty { background: var(--surface-3); }
+    .adm-scale-result-label { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .adm-scale-result-value { font-size: 1.3rem; font-weight: 900; color: var(--primary); font-variant-numeric: tabular-nums; }
+    .adm-scale-result-value .arrow { margin: 0 6px; color: var(--text-muted); font-weight: 700; }
+    .adm-scale-result-note { font-size: 0.74rem; color: var(--text-muted); }
+    .adm-scale-result.empty .adm-scale-result-value { font-size: 0.95rem; color: var(--text); }
+    .adm-scale-table-wrap { border: 1px solid var(--border); border-radius: 12px; overflow: auto; }
+    table.adm-scale-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.adm-scale-table caption {
+      caption-side: top; padding: 9px 12px; text-align: left; font-weight: 800; font-size: 0.84rem;
+      color: var(--text); background: var(--surface-2); border-bottom: 1px solid var(--border);
+    }
+    table.adm-scale-table th {
+      position: sticky; top: 0; z-index: 1; padding: 7px 12px; background: var(--surface-2);
+      color: var(--text-muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border); text-align: center;
+    }
+    table.adm-scale-table td {
+      padding: 5px 12px; border-bottom: 1px solid var(--border); text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    table.adm-scale-table tbody tr:last-child td { border-bottom: none; }
+    table.adm-scale-table tbody tr:nth-child(even) { background: var(--surface-2); }
+    table.adm-scale-table tr.is-you td { background: var(--primary); color: #fff; font-weight: 900; }
+    table.adm-scale-table tr.is-you td:first-child::after { content: " · учень"; font-size: 0.66rem; font-weight: 700; opacity: 0.85; }
+    .adm-scale-note { margin: 0; color: var(--text-muted); font-size: 0.74rem; }
+    .adm-scale-source { margin: 0; color: var(--text-muted); font-size: 0.72rem; }
+    .adm-scale-source a { color: var(--primary); font-weight: 700; }
+    @media (max-width: 480px) {
+      dialog.adm-scale-dialog { width: 100vw; }
+    }
   </style>
   <link rel="stylesheet" href="/css/test-builder.css?v=20261110-builder" />
 </head>
@@ -3933,8 +4010,29 @@
 
   <div class="toast" id="toast"></div>
 
+  <!-- Шкала 100–200: переведення тестових балів НМТ-2026 -->
+  <dialog id="adminScaleDialog" class="adm-scale-dialog" aria-labelledby="adminScaleTitle">
+    <div class="adm-scale-card">
+      <div class="adm-scale-head">
+        <div>
+          <h3 id="adminScaleTitle">Шкала 100–200</h3>
+          <p class="adm-scale-sub" id="adminScaleSub">Переведення тестових балів НМТ-2026</p>
+        </div>
+        <button type="button" class="adm-scale-close" id="adminScaleClose" aria-label="Закрити таблицю">✕</button>
+      </div>
+      <div id="adminScaleYour" class="adm-scale-your"></div>
+      <div id="adminScaleResult" class="adm-scale-result"></div>
+      <div class="adm-scale-table-wrap">
+        <table class="adm-scale-table" id="adminScaleTable"></table>
+      </div>
+      <p class="adm-scale-note" id="adminScaleNote"></p>
+      <p class="adm-scale-source">Джерело: <a id="adminScaleSource" href="https://osvita.ua/consultations/bachelor/86490/" target="_blank" rel="noopener noreferrer">Освіта.ua</a></p>
+    </div>
+  </dialog>
+
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-admin2"></script>
+  <script defer src="/review-scale.js?v=20261112-scale1"></script>
+  <script defer src="/admin.js?v=20261112-admin3"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

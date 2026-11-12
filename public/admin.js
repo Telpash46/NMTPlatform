@@ -2624,13 +2624,14 @@ function normalizeReportForPopup(report) {
   const mth = num(report.mathScore, math);
   const his = num(report.historyScore, hist);
   const ele = num(report.electiveScore, optLegacy);
+  const electiveName = report.electiveSubject && report.electiveSubject !== "—" ? report.electiveSubject : "Предмет за вибором";
   return {
     fullName: report.fullName || `${report.surname || ""} ${report.name || ""}`.trim() || "—",
     subjects: [
-      { name: "Українська мова", score: ukr, max: num(report.ukrMaxScore, 0) },
-      { name: "Математика", score: mth, max: num(report.mathMaxScore, 0) },
-      { name: "Історія України", score: his, max: num(report.historyMaxScore, 0) },
-      { name: report.electiveSubject && report.electiveSubject !== "—" ? report.electiveSubject : "Предмет за вибором", score: ele, max: num(report.electiveMaxScore, 0) },
+      { name: "Українська мова", slug: "ukr_language", score: ukr, max: num(report.ukrMaxScore, 0) },
+      { name: "Математика", slug: "math", score: mth, max: num(report.mathMaxScore, 0) },
+      { name: "Історія України", slug: "history", score: his, max: num(report.historyMaxScore, 0) },
+      { name: electiveName, slug: adminScaleSlugForName(electiveName), score: ele, max: num(report.electiveMaxScore, 0) },
     ],
     total: report.totalScore != null ? Number(report.totalScore) || 0 : ukr + mth + his + ele,
     totalMax: num(report.totalMaxScore, 0),
@@ -2654,6 +2655,182 @@ function barTier(ratio) {
   return ratio >= 0.75 ? "good" : ratio >= 0.5 ? "mid" : "low";
 }
 
+/* --- Шкала 100–200: спільна панель для результатів учня та активних сесій --- */
+const ADMIN_SCALE_SUBJECT_SLUGS = {
+  "Українська мова": "ukr_language",
+  "Математика": "math",
+  "Історія України": "history",
+  "Англійська мова": "english",
+  "Німецька мова": "english",
+  "Французька мова": "english",
+  "Іспанська мова": "english",
+  "Українська література": "ukr_literature",
+  "Хімія": "chemistry",
+  "Фізика": "physics",
+  "Географія": "geography",
+  "Біологія": "biology",
+};
+
+function adminScaleSlugForName(name) {
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  if (ADMIN_SCALE_SUBJECT_SLUGS[raw]) return ADMIN_SCALE_SUBJECT_SLUGS[raw];
+  const lower = raw.toLowerCase();
+  if (lower.includes("англій") || lower.includes("німець") || lower.includes("француз") || lower.includes("іспан")) {
+    return "english";
+  }
+  return "";
+}
+
+function adminScaleSubjects(list) {
+  const SCALE = window.NmtScale;
+  if (!SCALE) return [];
+  return (Array.isArray(list) ? list : [])
+    .map((s) => {
+      const name = String((s && (s.name || s.subject)) || "").trim();
+      const slug = String((s && s.slug) || "").trim() || adminScaleSlugForName(name);
+      const rawScore = s && s.score != null ? s.score : s && s.testScore;
+      const rawMax = s && s.maxScore != null ? s.maxScore : s && s.max;
+      return {
+        name: name || slug,
+        slug,
+        score: Number(rawScore) || 0,
+        maxScore: Number(rawMax) || 0,
+      };
+    })
+    .filter((s) => s.slug && SCALE.rowsFor(s.slug));
+}
+
+let adminScaleState = { subjects: [], slug: "", annulled: false, title: "" };
+
+function adminScaleDialogEl() {
+  return document.getElementById("adminScaleDialog");
+}
+
+function closeAdminScale() {
+  const dialog = adminScaleDialogEl();
+  if (dialog && dialog.open) dialog.close();
+}
+
+function openAdminScale(subjects, annulled, title) {
+  const list = adminScaleSubjects(subjects);
+  if (!list.length) return;
+  adminScaleState = { subjects: list, slug: list[0].slug, annulled: !!annulled, title: String(title || "") };
+  renderAdminScale();
+  const dialog = adminScaleDialogEl();
+  if (dialog && !dialog.open) dialog.showModal();
+}
+
+/** Конвертація бала учня; null — нижче мінімуму або тестування анульовано. */
+function adminScaleConversion(subject, annulled) {
+  const SCALE = window.NmtScale;
+  if (!SCALE || !subject || annulled) return null;
+  return SCALE.convert(subject.slug, subject.score);
+}
+
+/** Компактний переклад бала для рядків таблиць: «→ 167», «<100» або «—». */
+function adminScaleInline(slug, score, annulled, cls) {
+  const SCALE = window.NmtScale;
+  if (!SCALE || !slug || !SCALE.rowsFor(slug)) return "";
+  const className = cls || "subj-scale";
+  if (annulled) return `<span class="${className} muted" title="Тестування анульовано">—</span>`;
+  const conv = SCALE.convert(slug, score);
+  if (conv == null) {
+    return `<span class="${className} muted" title="Нижче мінімуму для 100 балів">&lt;100</span>`;
+  }
+  return `<span class="${className}" title="Бал за шкалою 100–200">→ ${conv}</span>`;
+}
+
+function renderAdminScale() {
+  const SCALE = window.NmtScale;
+  const dialog = adminScaleDialogEl();
+  if (!dialog || !SCALE) return;
+  const list = adminScaleState.subjects;
+  if (!list.length) return;
+  const selected = list.find((s) => s.slug === adminScaleState.slug) || list[0];
+  adminScaleState.slug = selected.slug;
+  const annulled = adminScaleState.annulled;
+
+  const sub = document.getElementById("adminScaleSub");
+  if (sub) {
+    sub.textContent = adminScaleState.title
+      ? `${adminScaleState.title} · НМТ-2026`
+      : "Переведення тестових балів НМТ-2026";
+  }
+
+  const your = document.getElementById("adminScaleYour");
+  if (your) {
+    your.innerHTML = list
+      .map((s) => {
+        const conv = adminScaleConversion(s, annulled);
+        const out = annulled ? "—" : conv == null ? "нижче 100" : String(conv);
+        return `<button type="button" class="adm-scale-your-row ${s.slug === selected.slug ? "active" : ""}" data-admin-scale-slug="${escapeAttr(
+          s.slug
+        )}">
+          <span class="adm-scale-name">${escapeCell(s.name)}</span>
+          <span class="adm-scale-score">${escapeCell(String(s.score))}<span class="arrow">→</span><b>${escapeCell(
+          out
+        )}</b></span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  const rows = SCALE.rowsFor(selected.slug) || [];
+  const min = SCALE.minFor(selected.slug);
+  const testScore = Math.round(Number(selected.score) || 0);
+  const conv = adminScaleConversion(selected, annulled);
+  const result = document.getElementById("adminScaleResult");
+  if (result) {
+    if (annulled) {
+      result.className = "adm-scale-result empty";
+      result.innerHTML = `<span class="adm-scale-result-label">Результат</span>
+        <span class="adm-scale-result-value">Тестування анульовано — бали не нараховуються.</span>`;
+    } else if (conv == null) {
+      result.className = "adm-scale-result empty";
+      result.innerHTML = `<span class="adm-scale-result-label">Результат учня</span>
+        <span class="adm-scale-result-value">${escapeCell(String(testScore))} тестових — нижче мінімуму (${min})</span>
+        <span class="adm-scale-result-note">Бал за шкалою 100–200 не нараховується.</span>`;
+    } else {
+      result.className = "adm-scale-result";
+      result.innerHTML = `<span class="adm-scale-result-label">Результат учня</span>
+        <span class="adm-scale-result-value">${escapeCell(String(testScore))}<span class="arrow">→</span>${conv}</span>
+        <span class="adm-scale-result-note">тестовий бал → шкала 100–200</span>`;
+    }
+  }
+
+  const isYou = (test) => !annulled && test === testScore;
+  const table = document.getElementById("adminScaleTable");
+  if (table) {
+    table.innerHTML = `<caption>${escapeCell(selected.name)}</caption>
+      <thead><tr><th>Тестовий бал</th><th>Бал 100–200</th></tr></thead>
+      <tbody>${rows
+        .map(([test, value]) => `<tr class="${isYou(test) ? "is-you" : ""}"><td>${test}</td><td>${value}</td></tr>`)
+        .join("")}</tbody>`;
+  }
+
+  const note = document.getElementById("adminScaleNote");
+  if (note) {
+    note.textContent =
+      SCALE.normalizeSlug(selected.slug) === "foreign"
+        ? `Таблиця спільна для всіх іноземних мов. Мінімум для 100 балів — ${min} тестових.`
+        : `Мінімум для 100 балів — ${min} тестових.`;
+  }
+  const source = document.getElementById("adminScaleSource");
+  if (source) source.href = SCALE.SOURCE_URL;
+}
+
+document.getElementById("adminScaleDialog")?.addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close();
+});
+document.getElementById("adminScaleClose")?.addEventListener("click", closeAdminScale);
+document.getElementById("adminScaleYour")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-admin-scale-slug]");
+  if (!btn) return;
+  adminScaleState.slug = btn.dataset.adminScaleSlug || "";
+  renderAdminScale();
+});
+
 function renderStudentDialogHeader(report) {
   const d = normalizeReportForPopup(report);
   const annulled = isAnnulledStatus(report.status);
@@ -2663,8 +2840,12 @@ function renderStudentDialogHeader(report) {
   const subjectsHtml = d.subjects
     .map((s) => {
       const r = s.max > 0 ? s.score / s.max : 0;
+      const scaleHtml = adminScaleInline(s.slug, s.score, annulled, "subj-scale");
       return `<div class="subj">
-        <div class="subj-top"><span>${escapeCell(s.name)}</span>${scorePill(s.score, s.max)}</div>
+        <div class="subj-top"><span>${escapeCell(s.name)}</span><span class="subj-score">${scorePill(
+        s.score,
+        s.max
+      )}${scaleHtml}</span></div>
         <div class="bar"><span class="bar-${barTier(r)}" style="width:${Math.round(r * 100)}%"></span></div>
       </div>`;
     })
@@ -2707,7 +2888,10 @@ function renderStudentDialogHeader(report) {
       </div>
     </div>
 
-    <h4 class="stu-h">Бали за предметами</h4>
+    <div class="stu-section-head">
+      <h4 class="stu-h">Бали за предметами</h4>
+      <button type="button" class="btn-admin secondary small" data-act="scale">Шкала 100–200</button>
+    </div>
     <div class="subjects">${subjectsHtml}</div>`;
 }
 
@@ -3051,6 +3235,14 @@ async function onStudentDialogClick(e) {
   const act = btn.dataset.act;
   const sid = studentDialogSid;
   if (act === "close") return studentDialog.close();
+  if (act === "scale") {
+    const report = resultsAll.find((r) => String(r.sessionId) === sid);
+    if (report) {
+      const data = normalizeReportForPopup(report);
+      openAdminScale(data.subjects, isAnnulledStatus(report.status), data.fullName);
+    }
+    return;
+  }
   if (act === "move") {
     studentDialog.close();
     return moveRecords("results", [sid]);
@@ -4047,6 +4239,7 @@ function journalAnswerRows(session) {
     const subj = journalSubject(session, key);
     return {
       name: subj && subj.name ? subj.name : title,
+      slug: subj && subj.slug ? subj.slug : key === "elective" ? "" : key,
       marks: String((subj && subj.marks) || "").split(""),
       numbers: subj && Array.isArray(subj.numbers) ? subj.numbers : [],
       correct: Number(subj && subj.correct) || 0,
@@ -4060,8 +4253,9 @@ function journalAnswerRows(session) {
     .map((s) => {
       if (!s.has) return `<td class="aj-score">—</td>`;
       const ratio = s.maxScore ? s.score / s.maxScore : s.total ? s.correct / s.total : 0;
+      const scaleHtml = adminScaleInline(s.slug, s.score, false, "aj-scale");
       return `<td class="aj-score">
-        <div class="aj-score-top"><span class="aj-score-name">${escapeCell(s.name)}</span><span class="aj-points" title="Бали за предмет"><b>${s.score}</b> / ${s.maxScore} б.</span></div>
+        <div class="aj-score-top"><span class="aj-score-name">${escapeCell(s.name)}</span><span class="aj-points" title="Бали за предмет"><b>${s.score}</b> / ${s.maxScore} б.${scaleHtml}</span></div>
         <div class="bar"><span class="bar-${barTier(ratio)}" style="width:${Math.round(ratio * 100)}%"></span></div>
         <div class="aj-score-sub">правильних відповідей: ${s.correct} з ${s.total}</div>
       </td>`;
