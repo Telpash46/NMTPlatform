@@ -9,8 +9,8 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const AppSecret = require("../models/AppSecret");
 
-/** Перший суперадміністратор: отримує роль, доки в базі немає жодного суперадміністратора. */
-const SUPERADMIN_EMAIL = String(process.env.SUPERADMIN_EMAIL || "pash7750@gmail.com").trim().toLowerCase();
+/** Головний адміністратор: лише цей обліковий запис керує адміністраторами та їхніми ролями. */
+const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "pash7750@gmail.com").trim().toLowerCase();
 
 /** Вбудований службовий вхід (login "admin"), не має запису в БД. */
 const BUILTIN_ADMIN_ID = "admin";
@@ -29,32 +29,20 @@ const PERMISSIONS = {
 };
 const ALL_PERMISSIONS = Object.keys(PERMISSIONS);
 
+/** Право "admins" роль не дає: воно є лише в головного адміністратора (OWNER_EMAIL). */
+const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== "admins");
+
 /** Порядок = порядок у списках інтерфейсу. */
 const ROLES = {
-  superadmin: {
-    label: "Суперадміністратор",
-    description: "Повний доступ. Єдиний, хто керує суперадміністраторами та може призначати цю роль.",
-    permissions: ALL_PERMISSIONS,
-  },
   admin: {
     label: "Адміністратор",
-    description: "Усі розділи панелі. Керує адміністраторами та їхніми ролями, крім суперадміністраторів.",
-    permissions: ALL_PERMISSIONS,
+    description: "Усі розділи панелі, крім керування адміністраторами — воно доступне лише головному адміністратору.",
+    permissions: ADMIN_PERMISSIONS,
   },
-  organizer: {
-    label: "Організатор тестування",
-    description: "Проведення тестування: доступ учнів, активні сесії, таймер, учні, комп'ютери, перегляд результатів.",
-    permissions: ["exam", "sessions", "students", "computers", "results.view"],
-  },
-  reviewer: {
-    label: "Перевіряючий",
+  teacher: {
+    label: "Учитель",
     description: "Перегляд та експорт результатів, ручна перевірка відповідей.",
     permissions: ["results.view", "results.grade"],
-  },
-  editor: {
-    label: "Редактор тестів",
-    description: "Лише розділ «Створення тестів»: варіанти та питання.",
-    permissions: ["tests"],
   },
 };
 const STAFF_ROLES = Object.keys(ROLES);
@@ -67,21 +55,16 @@ function isStaffRole(role) {
   return Object.prototype.hasOwnProperty.call(ROLES, normalizeRole(role));
 }
 
-function permissionsForRole(role) {
+function isOwnerLogin(login) {
+  return !!OWNER_EMAIL && String(login || "").trim().toLowerCase() === OWNER_EMAIL;
+}
+
+/** Права облікового запису: за роллю, а головному адміністратору — ще й керування адміністраторами. */
+function permissionsFor(login, role) {
   const r = ROLES[normalizeRole(role)];
-  return r ? r.permissions.slice() : [];
-}
-
-/** Ролі, які `actorRole` може призначати іншим. */
-function assignableRoles(actorRole) {
-  const actor = normalizeRole(actorRole);
-  if (!permissionsForRole(actor).includes("admins")) return [];
-  return actor === "superadmin" ? STAFF_ROLES.slice() : STAFF_ROLES.filter((r) => r !== "superadmin");
-}
-
-/** Чи може `actorRole` змінювати/видаляти обліковий запис із роллю `targetRole`. */
-function canManageRole(actorRole, targetRole) {
-  return assignableRoles(actorRole).includes(normalizeRole(targetRole));
+  if (!r) return [];
+  const owner = isOwnerLogin(login) && normalizeRole(role) === "admin";
+  return owner ? r.permissions.concat("admins") : r.permissions.slice();
 }
 
 function rolesCatalog() {
@@ -166,7 +149,7 @@ function clearAuthCookie(req, res) {
 // ===== Поточний адміністратор =====
 function staffFrom({ id, login, name, role }) {
   const r = normalizeRole(role);
-  return { id: String(id), login, name: name || "", role: r, permissions: permissionsForRole(r) };
+  return { id: String(id), login, name: name || "", role: r, permissions: permissionsFor(login, r) };
 }
 
 /** Короткий кеш, щоб опитування адмінки не ходило в БД за роллю на кожен запит. */
@@ -226,44 +209,44 @@ function staffForClient(staff) {
     role: staff.role,
     roleLabel: ROLES[staff.role].label,
     permissions: staff.permissions,
-    assignableRoles: assignableRoles(staff.role),
+    isOwner: staff.permissions.includes("admins"),
+    assignableRoles: staff.permissions.includes("admins") ? STAFF_ROLES.slice() : [],
   };
 }
 
 /**
- * Якщо в базі немає жодного суперадміністратора — роль отримує SUPERADMIN_EMAIL.
- * Обліковий запис створюється, якщо його ще немає (пароль випадковий, вхід — через Google або після зміни пароля).
+ * Головний адміністратор (OWNER_EMAIL) завжди має існувати з роллю admin.
+ * Якщо запису немає — створюється з випадковим паролем (вхід — через Google або після зміни пароля).
  */
-async function ensureSuperAdmin() {
-  if (!SUPERADMIN_EMAIL) return;
-  if (await User.exists({ role: "superadmin", isActive: { $ne: false } })) return;
-  const existing = await User.findOne({ login: SUPERADMIN_EMAIL });
+async function ensureOwner() {
+  if (!OWNER_EMAIL) return;
+  const existing = await User.findOne({ login: OWNER_EMAIL });
   if (existing) {
-    existing.role = "superadmin";
+    if (normalizeRole(existing.role) === "admin" && existing.isActive !== false) return;
+    existing.role = "admin";
     existing.isActive = true;
     await existing.save();
     forgetStaff(existing._id);
-    console.log(`[roles] ${SUPERADMIN_EMAIL} отримав роль суперадміністратора.`);
+    console.log(`[roles] ${OWNER_EMAIL} — головний адміністратор.`);
     return;
   }
   const password = crypto.randomBytes(9).toString("base64url");
-  await User.create({ name: "Суперадміністратор", login: SUPERADMIN_EMAIL, password, role: "superadmin", isActive: true });
+  await User.create({ name: "Головний адміністратор", login: OWNER_EMAIL, password, role: "admin", isActive: true });
   console.log(
-    `[roles] Створено суперадміністратора ${SUPERADMIN_EMAIL}. Тимчасовий пароль: ${password} (змініть його в розділі «Адміністратори»).`
+    `[roles] Створено головного адміністратора ${OWNER_EMAIL}. Тимчасовий пароль: ${password} (змініть його в розділі «Адміністратори»).`
   );
 }
 
 module.exports = {
-  SUPERADMIN_EMAIL,
+  OWNER_EMAIL,
+  isOwnerLogin,
+  staffFrom,
   BUILTIN_ADMIN_ID,
   PERMISSIONS,
   ROLES,
   STAFF_ROLES,
   normalizeRole,
   isStaffRole,
-  permissionsForRole,
-  assignableRoles,
-  canManageRole,
   rolesCatalog,
   setAuthCookie,
   clearAuthCookie,
@@ -272,5 +255,5 @@ module.exports = {
   hasPermission,
   staffForClient,
   forgetStaff,
-  ensureSuperAdmin,
+  ensureOwner,
 };

@@ -7,11 +7,10 @@ const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require(".
 const adminAuth = require("../helpers/adminAuth");
 
 /** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
-async function staffSession(req, res, userId, role) {
+async function staffSession(req, res, userId, login, role) {
   if (!adminAuth.isStaffRole(role)) return {};
   await adminAuth.setAuthCookie(req, res, userId);
-  const r = adminAuth.normalizeRole(role);
-  return adminAuth.staffForClient({ role: r, permissions: adminAuth.permissionsForRole(r) });
+  return adminAuth.staffForClient(adminAuth.staffFrom({ id: userId, login, role }));
 }
 
 const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
@@ -35,7 +34,7 @@ exports.login = async (req, res) => {
 
     // Службовий вхід в адмінку без прив'язки до БД користувачів.
     if (login === "admin" && passwordText === "12345678") {
-      const staff = await staffSession(req, res, adminAuth.BUILTIN_ADMIN_ID, "admin");
+      const staff = await staffSession(req, res, adminAuth.BUILTIN_ADMIN_ID, "admin", "admin");
       return res.json({
         success: true,
         message: "Логін успішний",
@@ -90,7 +89,7 @@ exports.login = async (req, res) => {
         }
       }
 
-      const staff = await staffSession(req, res, user._id.toString(), roleRaw);
+      const staff = await staffSession(req, res, user._id.toString(), login, roleRaw);
       res.json({
         success: true,
         message: "Логін успішний",
@@ -179,7 +178,7 @@ exports.loginWithGoogle = async (req, res) => {
         message: `Акаунт ${email} не має доступу до адмін-панелі`,
       });
     }
-    const staff = await staffSession(req, res, user._id.toString(), user.role);
+    const staff = await staffSession(req, res, user._id.toString(), email, user.role);
     res.json({
       success: true,
       message: "Логін успішний",

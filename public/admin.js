@@ -4502,7 +4502,7 @@ function renderAdminRoleControls() {
     list.innerHTML = adminIdentity.roles
       .map(
         (r) => `<div class="role-item${r.id === myRole ? " mine" : ""}">
-          <span class="pill ${r.id === "superadmin" ? "pill-mid" : "pill-none"}">${escapeCell(r.label)}</span>
+          <span class="pill pill-none">${escapeCell(r.label)}</span>
           <span class="role-item-desc">${escapeCell(r.description)}${r.id === myRole ? " <strong>Це ваша роль.</strong>" : ""}</span>
         </div>`
       )
@@ -4538,16 +4538,14 @@ function renderAdminAccounts() {
     body.innerHTML = adminAccounts
       .map((a) => {
         const isMe = me && me === a.id;
-        const locked = a.canManage === false;
-        const lockedAttr = locked ? 'disabled title="Змінювати може лише суперадміністратор"' : "";
         return `<tr data-admin-id="${escapeCell(a.id)}">
-          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
+          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}${a.isOwner ? `<span class="pill pill-mid acc-you">головний</span>` : ""}</td>
           <td>${escapeCell(a.name || "—")}</td>
-          <td><span class="pill ${a.role === "superadmin" ? "pill-mid" : "pill-none"}">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
+          <td><span class="pill pill-none">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
           <td>${escapeCell(formatDate(a.createdAt))}</td>
           <td><div class="row-actions">
-            <button type="button" class="details-btn" data-admin-act="edit" ${lockedAttr}>Змінити</button>
-            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : lockedAttr}>Видалити</button>
+            <button type="button" class="details-btn" data-admin-act="edit">Змінити</button>
+            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : a.isOwner ? "disabled" : ""}>Видалити</button>
           </div></td>
         </tr>`;
       })
@@ -4578,8 +4576,10 @@ function setAdminAccForm(account) {
   adminAccEditId = account ? account.id : "";
   document.getElementById("adminAccEmail").value = account ? account.email : "";
   document.getElementById("adminAccName").value = account ? account.name || "" : "";
-  // власну роль змінити не можна — поле лишається для довідки
-  setAdminRoleSelect(account ? account.role : "admin", !!account && account.id === currentAdminId());
+  // e-mail і роль головного адміністратора незмінні — поля лишаються для довідки
+  const ownerRow = !!account && !!account.isOwner;
+  setAdminRoleSelect(account ? account.role : "admin", ownerRow);
+  document.getElementById("adminAccEmail").readOnly = ownerRow;
   const pw = document.getElementById("adminAccPassword");
   pw.value = "";
   pw.required = !account;
