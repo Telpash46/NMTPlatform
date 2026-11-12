@@ -1,7 +1,17 @@
 /* Розбір помилок для учня: вибір тестування, бали за предметами, кожне питання з правильною відповіддю. */
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { sessions: [], currentId: "", answers: [], mode: "wrong", subject: "", closed: false };
+  const state = {
+    sessions: [],
+    currentId: "",
+    answers: [],
+    mode: "wrong",
+    subject: "",
+    closed: false,
+    session: null,
+    scaleSlug: "",
+  };
+  const SCALE = window.NmtScale || null;
 
   function esc(s) {
     const d = document.createElement("div");
@@ -193,6 +203,97 @@
     $("questionsBox").classList.remove("hidden");
   }
 
+  /* --- таблиця переведення тестових балів у шкалу 100–200 --- */
+  function scaleSubjects() {
+    const subjects = state.session && Array.isArray(state.session.subjects) ? state.session.subjects : [];
+    return subjects.filter((s) => s && s.slug && SCALE && SCALE.rowsFor(s.slug));
+  }
+
+  function scaleValue(subject) {
+    if (!SCALE || !subject) return null;
+    if (state.session && state.session.annulled) return null;
+    return SCALE.convert(subject.slug, subject.score);
+  }
+
+  function closeScaleDrawer() {
+    const side = $("scaleSide");
+    if (side) side.classList.remove("open");
+    const back = $("scaleBackdrop");
+    if (back) back.classList.remove("open");
+    document.body.classList.remove("no-scroll");
+    const fab = $("scaleFab");
+    if (fab && scaleSubjects().length) fab.classList.remove("hidden");
+  }
+
+  function renderScale() {
+    const side = $("scaleSide");
+    const fab = $("scaleFab");
+    if (!side || !fab) return;
+    const list = scaleSubjects();
+    if (!list.length) {
+      closeScaleDrawer();
+      side.classList.add("hidden");
+      fab.classList.add("hidden");
+      return;
+    }
+    side.classList.remove("hidden");
+    if (!side.classList.contains("open")) fab.classList.remove("hidden");
+
+    let selected = list.find((s) => s.slug === state.scaleSlug);
+    if (!selected && state.subject) selected = list.find((s) => s.name === state.subject);
+    if (!selected) selected = list[0];
+    state.scaleSlug = selected.slug;
+
+    const annulled = !!(state.session && state.session.annulled);
+    $("scaleYour").innerHTML = list
+      .map((s) => {
+        const conv = scaleValue(s);
+        const out = annulled ? "—" : conv == null ? "нижче 100" : String(conv);
+        return `<button type="button" class="scale-your-row ${s.slug === selected.slug ? "active" : ""}" data-scale-slug="${esc(
+          s.slug
+        )}">
+          <span class="scale-your-name">${esc(s.name)}</span>
+          <span class="scale-your-score">${fmtNum(s.score)}<span class="arrow">→</span><b>${out}</b></span>
+        </button>`;
+      })
+      .join("");
+
+    const rows = SCALE.rowsFor(selected.slug) || [];
+    const min = SCALE.minFor(selected.slug);
+    const testScore = Math.round(Number(selected.score) || 0);
+    const conv = scaleValue(selected);
+    const result = $("scaleResult");
+
+    if (annulled) {
+      result.className = "scale-result empty";
+      result.innerHTML = `<span class="scale-result-label">Результат</span>
+        <span class="scale-result-value">Тестування анульовано — бали не нараховуються.</span>`;
+    } else if (conv == null) {
+      result.className = "scale-result empty";
+      result.innerHTML = `<span class="scale-result-label">Ваш результат</span>
+        <span class="scale-result-value">${fmtNum(testScore)} тестових — нижче мінімуму (${min})</span>
+        <span class="scale-result-note">Бал за шкалою 100–200 не нараховується.</span>`;
+    } else {
+      result.className = "scale-result";
+      result.innerHTML = `<span class="scale-result-label">Ваш результат</span>
+        <span class="scale-result-value">${fmtNum(testScore)}<span class="arrow">→</span>${conv}</span>
+        <span class="scale-result-note">тестовий бал → шкала 100–200</span>`;
+    }
+
+    const isYou = (test) => !annulled && test === testScore;
+    $("scaleTable").innerHTML = `<caption>${esc(selected.name)}</caption>
+      <thead><tr><th>Тестовий бал</th><th>Бал 100–200</th></tr></thead>
+      <tbody>${rows
+        .map(([test, value]) => `<tr class="${isYou(test) ? "is-you" : ""}"><td>${test}</td><td>${value}</td></tr>`)
+        .join("")}</tbody>`;
+
+    $("scaleNote").textContent =
+      SCALE.normalizeSlug(selected.slug) === "foreign"
+        ? `Таблиця спільна для всіх іноземних мов. Мінімум для 100 балів — ${min} тестових.`
+        : `Мінімум для 100 балів — ${min} тестових.`;
+    $("scaleSource").href = SCALE.SOURCE_URL;
+  }
+
   function renderSessions() {
     $("sessionCard").classList.toggle("hidden", state.sessions.length < 2);
     $("sessionList").innerHTML = state.sessions
@@ -255,6 +356,9 @@
 
   async function openSession(id) {
     state.currentId = id;
+    state.session = null;
+    state.scaleSlug = "";
+    renderScale();
     renderSessions();
     $("summaryCard").classList.add("hidden");
     renderSkeleton();
@@ -263,9 +367,11 @@
       const data = await api(`/review/sessions/${encodeURIComponent(id)}`);
       if (state.currentId !== id) return; // поки вантажилось, обрали іншу сесію
       state.answers = Array.isArray(data.answers) ? data.answers : [];
+      state.session = data.session || {};
       setStatus("");
-      renderSummary(data.session || {});
+      renderSummary(state.session);
       renderQuestions();
+      renderScale();
     } catch (e) {
       if (e.message !== "redirect") {
         setStatus(e.message || "Не вдалося завантажити розбір.");
@@ -371,6 +477,31 @@
     if (!b) return;
     state.subject = b.dataset.subj || "";
     renderQuestions();
+    const match = state.subject ? scaleSubjects().find((s) => s.name === state.subject) : null;
+    if (match && match.slug !== state.scaleSlug) {
+      state.scaleSlug = match.slug;
+      renderScale();
+    }
+  });
+  $("scaleYour").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-scale-slug]");
+    if (!b) return;
+    state.scaleSlug = b.dataset.scaleSlug || "";
+    renderScale();
+  });
+  $("scaleFab").addEventListener("click", () => {
+    $("scaleSide").classList.add("open");
+    $("scaleBackdrop").classList.add("open");
+    $("scaleFab").classList.add("hidden");
+    document.body.classList.add("no-scroll");
+  });
+  $("scaleClose").addEventListener("click", closeScaleDrawer);
+  $("scaleBackdrop").addEventListener("click", closeScaleDrawer);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeScaleDrawer();
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth >= 1120) closeScaleDrawer();
   });
   $("logoutBtn").addEventListener("click", async () => {
     try {

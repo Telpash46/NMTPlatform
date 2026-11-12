@@ -187,6 +187,7 @@ exports.getSession = async (req, res) => {
     }
     const subjects = maxScores
       ? Object.keys(maxScores).map((slug) => ({
+          slug,
           name: subjectSlugToDisplay(slug) || slug,
           score: Number((scores || {})[slug]) || 0,
           maxScore: Number(maxScores[slug]) || 0,

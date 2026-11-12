@@ -14,7 +14,9 @@
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
     .hidden { display: none !important; }
-    .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 60px; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 18px 16px 60px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+    .main { min-width: 0; }
     .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
     .top img { width: 46px; height: 46px; object-fit: contain; }
     .top-title { flex: 1; min-width: 200px; }
@@ -64,6 +66,95 @@
     .closed-card h2 { margin: 0 0 8px; font-size: 1.15rem; }
     .closed-card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
     @keyframes review-fade { from { opacity: 0; } to { opacity: 1; } }
+
+    /* --- шкала 100–200 збоку --- */
+    .scale-side { min-width: 0; }
+    .scale-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .scale-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+    .scale-head > div { flex: 1; min-width: 0; }
+    .scale-head h2 { margin: 0; font-size: 1rem; }
+    .scale-sub { margin: 2px 0 0; color: var(--muted); font-size: 0.76rem; }
+    .scale-close {
+      display: none; flex: none; width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer;
+    }
+    .scale-close:hover { background: var(--primary-soft); color: var(--primary); }
+    .scale-your { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .scale-your-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+      padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+      color: inherit; font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer;
+    }
+    .scale-your-row:hover { border-color: var(--border-strong); }
+    .scale-your-row.active { border-color: var(--primary); background: var(--primary-soft); }
+    .scale-your-name { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scale-your-score { flex: none; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .scale-your-score b { color: var(--primary); font-size: 0.95rem; }
+    .scale-your-score .arrow { margin: 0 4px; opacity: 0.6; }
+    .scale-result {
+      display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; margin-bottom: 10px;
+      border-radius: 12px; background: var(--primary-soft); border: 1px solid transparent;
+    }
+    .scale-result.empty { background: var(--surface-3); }
+    .scale-result-label { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .scale-result-value { font-size: 1.28rem; font-weight: 900; color: var(--primary); font-variant-numeric: tabular-nums; }
+    .scale-result-value .arrow { margin: 0 6px; color: var(--muted); font-weight: 700; }
+    .scale-result-note { font-size: 0.72rem; color: var(--muted); }
+    .scale-result.empty .scale-result-value { font-size: 0.95rem; color: var(--text); }
+    .scale-table-wrap { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; }
+    table.scale-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    table.scale-table caption {
+      caption-side: top; padding: 9px 12px; text-align: left; font-weight: 800; font-size: 0.82rem;
+      color: var(--text); background: var(--surface-2); border-bottom: 1px solid var(--border);
+    }
+    table.scale-table th {
+      position: sticky; top: 0; z-index: 1; padding: 7px 12px; background: var(--surface-2);
+      color: var(--muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border); text-align: center;
+    }
+    table.scale-table td {
+      padding: 5px 12px; border-bottom: 1px solid var(--border); text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    table.scale-table tbody tr:last-child td { border-bottom: none; }
+    table.scale-table tbody tr:nth-child(even) { background: var(--surface-2); }
+    table.scale-table tr.is-you td { background: var(--primary); color: #fff; font-weight: 900; }
+    table.scale-table tr.is-you td:first-child::after { content: " · ваш"; font-size: 0.66rem; font-weight: 700; opacity: 0.85; }
+    .scale-note { margin: 8px 0 0; color: var(--muted); font-size: 0.72rem; }
+    .scale-source { margin: 6px 0 0; color: var(--muted); font-size: 0.7rem; }
+    .scale-source a { color: var(--primary); font-weight: 700; }
+    .scale-fab { display: none; }
+    .scale-backdrop { display: none; }
+    body.no-scroll { overflow: hidden; }
+
+    @media (min-width: 1120px) {
+      .layout { grid-template-columns: minmax(0, 1fr) 320px; }
+      .main { max-width: 980px; }
+      .scale-side { position: sticky; top: 16px; }
+      .scale-card { max-height: calc(100vh - 32px); overflow: auto; }
+    }
+    @media (max-width: 1119px) {
+      .wrap { padding-bottom: 92px; }
+      .scale-side {
+        position: fixed; top: 0; right: 0; bottom: 0; z-index: 950; width: min(92vw, 360px);
+        transform: translateX(105%); transition: transform 0.25s ease; visibility: hidden;
+      }
+      .scale-side.open { transform: translateX(0); visibility: visible; }
+      .scale-card { height: 100%; border-radius: 0; overflow: auto; padding-top: 18px; }
+      .scale-close { display: inline-flex; align-items: center; justify-content: center; }
+      .scale-table-wrap { max-height: none; }
+      .scale-fab {
+        display: inline-flex; align-items: center; gap: 8px; position: fixed; right: 16px; bottom: 16px; z-index: 940;
+        height: 44px; padding: 0 18px; border: none; border-radius: 999px; background: var(--primary); color: #fff;
+        font: inherit; font-size: 0.86rem; font-weight: 800; cursor: pointer; box-shadow: 0 10px 24px rgba(15, 28, 70, 0.28);
+      }
+      .scale-fab:hover { background: #16306e; }
+      .scale-backdrop {
+        display: block; position: fixed; inset: 0; z-index: 945; background: rgba(16, 26, 54, 0.45);
+        opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+      }
+      .scale-backdrop.open { opacity: 1; pointer-events: auto; }
+    }
 
     /* вибір сесії */
     .sess-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
@@ -136,7 +227,7 @@
     .mark { display: inline-flex; width: 22px; height: 22px; border-radius: 6px; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 0.78rem; }
     .mark.ok { background: var(--ok); }
     .mark.bad { background: var(--bad); }
-    @media print { .btn, .filters, #sessionCard { display: none !important; } body { background: #fff; } .q { break-inside: avoid; } }
+    @media print { .btn, .filters, #sessionCard, .scale-side, .scale-fab, .scale-backdrop { display: none !important; } body { background: #fff; } .q { break-inside: avoid; } }
   </style>
 </head>
 <body>
@@ -155,31 +246,57 @@
       <span id="statusText">Завантаження…</span>
     </div>
 
-    <section id="sessionCard" class="card hidden">
-      <h2>Ваші тестування</h2>
-      <p class="desc">Ви проходили тест кілька разів — оберіть, яке тестування переглянути.</p>
-      <div id="sessionList" class="sess-list"></div>
-    </section>
+    <div class="layout">
+      <main class="main">
+        <section id="sessionCard" class="card hidden">
+          <h2>Ваші тестування</h2>
+          <p class="desc">Ви проходили тест кілька разів — оберіть, яке тестування переглянути.</p>
+          <div id="sessionList" class="sess-list"></div>
+        </section>
 
-    <section id="summaryCard" class="card hidden">
-      <h2 id="summaryTitle">Результат</h2>
-      <p class="desc" id="summaryDesc"></p>
-      <div id="summaryGrid" class="sum-grid"></div>
-      <div id="summaryCounts" class="counts"></div>
-      <div id="annulledNote" class="note hidden">Це тестування анульовано — бали за нього не зараховано. Відповіді нижче показано для ознайомлення.</div>
-    </section>
+        <section id="summaryCard" class="card hidden">
+          <h2 id="summaryTitle">Результат</h2>
+          <p class="desc" id="summaryDesc"></p>
+          <div id="summaryGrid" class="sum-grid"></div>
+          <div id="summaryCounts" class="counts"></div>
+          <div id="annulledNote" class="note hidden">Це тестування анульовано — бали за нього не зараховано. Відповіді нижче показано для ознайомлення.</div>
+        </section>
 
-    <section id="questionsBox" class="hidden">
-      <div class="filters">
-        <div class="seg" id="modeSeg" role="group" aria-label="Які питання показати">
-          <button type="button" data-mode="wrong" class="active">Лише помилки</button>
-          <button type="button" data-mode="all">Усі питання</button>
+        <section id="questionsBox" class="hidden">
+          <div class="filters">
+            <div class="seg" id="modeSeg" role="group" aria-label="Які питання показати">
+              <button type="button" data-mode="wrong" class="active">Лише помилки</button>
+              <button type="button" data-mode="all">Усі питання</button>
+            </div>
+            <div class="tabs" id="subjectTabs" role="group" aria-label="Предмет"></div>
+          </div>
+          <div id="questionList"></div>
+        </section>
+      </main>
+
+      <aside id="scaleSide" class="scale-side hidden" aria-labelledby="scaleTitle">
+        <div class="scale-card">
+          <div class="scale-head">
+            <div>
+              <h2 id="scaleTitle">Шкала 100–200</h2>
+              <p class="scale-sub">Переведення тестових балів НМТ-2026</p>
+            </div>
+            <button type="button" class="scale-close" id="scaleClose" aria-label="Закрити таблицю">✕</button>
+          </div>
+          <div id="scaleYour" class="scale-your"></div>
+          <div id="scaleResult" class="scale-result"></div>
+          <div class="scale-table-wrap">
+            <table class="scale-table" id="scaleTable"></table>
+          </div>
+          <p class="scale-note" id="scaleNote"></p>
+          <p class="scale-source">Джерело: <a id="scaleSource" href="https://osvita.ua/consultations/bachelor/86490/" target="_blank" rel="noopener noreferrer">Освіта.ua</a></p>
         </div>
-        <div class="tabs" id="subjectTabs" role="group" aria-label="Предмет"></div>
-      </div>
-      <div id="questionList"></div>
-    </section>
+      </aside>
+    </div>
   </div>
+
+  <button type="button" class="scale-fab hidden" id="scaleFab">Шкала 100–200</button>
+  <div class="scale-backdrop" id="scaleBackdrop"></div>
 
   <!-- Розбір закрили, поки учень його переглядав -->
   <div id="closedOverlay" class="closed-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="closedTitle">
@@ -190,6 +307,7 @@
     </div>
   </div>
 
-  <script src="/review.js?v=20261112-review2"></script>
+  <script src="/review-scale.js?v=20261112-scale1"></script>
+  <script src="/review.js?v=20261112-review3"></script>
 </body>
 </html>
