@@ -46,6 +46,7 @@ function sessionBrief(s) {
     className: u.class || "",
     currentBlock: Number(s.currentBlock) || 1,
     inBreak: !!s.inBreak,
+    paused: !!s.pausedAt,
     answeredCount: answered,
     totalQuestions: total,
     progress: total ? Math.round((answered / total) * 100) : 0,
@@ -55,7 +56,7 @@ function sessionBrief(s) {
 
 async function activeSessionFor(number) {
   const s = await Session.findOne({ status: "active", computerNumber: number })
-    .select("userId currentBlock inBreak startedAt answers questionsTotal")
+    .select("userId currentBlock inBreak pausedAt startedAt answers questionsTotal")
     .populate("userId", "login surname name class")
     .sort({ startedAt: -1 })
     .lean();
@@ -137,7 +138,7 @@ exports.getComputers = async (_req, res) => {
       Computer.find().lean(),
       listGroups(),
       Session.find({ status: "active", computerNumber: { $ne: "" } })
-        .select("userId computerNumber currentBlock inBreak startedAt answers questionsTotal")
+        .select("userId computerNumber currentBlock inBreak pausedAt startedAt answers questionsTotal")
         .populate("userId", "login surname name class")
         .sort({ startedAt: -1 })
         .lean(),

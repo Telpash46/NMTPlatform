@@ -1426,7 +1426,7 @@
       color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
     }
     .tm-presets button:hover { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
-    #tmBlock, .tm-search {
+    .tm-search {
       height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
       background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem;
     }
@@ -2828,6 +2828,11 @@
     .pc-state { font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
     .pc-state-online { color: var(--success); background: var(--success-soft); }
     .pc-state-test { color: var(--primary); background: var(--primary-soft); }
+    .pc-paused { border-top-color: #f5a623; }
+    .pc-state-paused { color: #9a6700; background: #ffe9b0; }
+    .dark .pc-state-paused { color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
+    .pc-act.pc-act-warn { color: #9a6700; border-color: #f0c36d; }
+    .dark .pc-act.pc-act-warn { color: #fbbf24; border-color: rgba(251, 191, 36, 0.45); }
     .pc-state-blocked { color: var(--danger); background: var(--danger-soft); }
     .pc-state-offline { color: var(--text-muted); background: var(--surface-3); }
     .pc-who { display: flex; flex-direction: column; gap: 2px; min-height: 36px; }
@@ -3584,7 +3589,7 @@
             </div>
             <div>
               <h3 class="card-title">Керування таймером</h3>
-              <p class="card-desc">Додайте, заберіть або встановіть час поточного етапу: усім активним сесіям, групі комп'ютерів, одному етапу чи окремим учням. Позначте учнів у таблиці — зміна торкнеться лише їх; якщо нікого не позначено — усіх показаних.</p>
+              <p class="card-desc">Додайте, заберіть або встановіть час поточного етапу: усім активним сесіям, групі комп'ютерів чи окремим учням. Позначте учнів у таблиці — зміна торкнеться лише їх; якщо нікого не позначено — усіх показаних.</p>
             </div>
           </div>
 
@@ -3620,11 +3625,6 @@
               <div class="tm-line">
                 <select id="setTimerGroup" aria-label="Група комп'ютерів">
                   <option value="">Усі групи</option>
-                </select>
-                <select id="tmBlock" aria-label="Етап">
-                  <option value="">Усі етапи</option>
-                  <option value="1">Лише 1-й етап</option>
-                  <option value="2">Лише 2-й етап</option>
                 </select>
                 <input type="text" id="tmSearch" class="tm-search" placeholder="Пошук: ПІБ, логін, клас, № ПК" autocomplete="off" />
               </div>
@@ -3742,7 +3742,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-timer1"></script>
+  <script defer src="/admin.js?v=20261112-pause1"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

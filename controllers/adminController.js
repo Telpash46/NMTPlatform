@@ -849,6 +849,12 @@ function buildLiveScores(scoring) {
   };
 }
 
+function pausedLeftSeconds(session) {
+  if (!session.pausedAt) return null;
+  const ms = sessionBlockDeadlineMs(session);
+  return ms == null ? null : Math.max(0, Math.floor((ms - new Date(session.pausedAt).getTime()) / 1000));
+}
+
 function blockDeadlineIso(session) {
   const ms = sessionBlockDeadlineMs(session);
   return ms == null ? null : new Date(ms).toISOString();
@@ -872,7 +878,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt block1EndsAt block2EndsAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
+      .select("userId status currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -936,6 +942,9 @@ exports.getAdminActiveSessions = async (req, res) => {
           // кінець поточного етапу — для вкладки «Таймер» (serverNow — щоб не залежати від годинника адміна)
           blockEndsAt: blockDeadlineIso(s),
           serverNow: Date.now(),
+          // на паузі відлік стоїть — віддаємо «заморожений» залишок
+          paused: !!s.pausedAt,
+          pausedLeftSeconds: pausedLeftSeconds(s),
           currentQuestionNumber: currentQuestion?.questionNumber || null,
           currentQuestionText: currentQuestion?.questionText || currentQuestion?.question || null,
           currentQuestionType: currentQuestion?.type || null,
@@ -1013,6 +1022,54 @@ exports.adminFinishActiveSession = async (req, res) => {
     return res.json({ success: true, sessionId });
   } catch (err) {
     console.error("[adminFinishActiveSession]", err);
+    return res.status(500).json({ success: false, message: "Помилка сервера" });
+  }
+};
+
+/**
+ * POST /admin/active-sessions/:sessionId/pause — body: { paused: true|false }
+ * Пауза зупиняє відлік і збереження відповідей; після продовження кінець етапу зсувається на тривалість паузи.
+ */
+exports.adminPauseActiveSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!mongoose.isValidObjectId(sessionId)) {
+      return res.status(400).json({ success: false, message: "Некоректний sessionId" });
+    }
+    const session = await Session.findById(sessionId)
+      .select("status isFinished currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt computerNumber")
+      .lean();
+    if (!session) return res.status(404).json({ success: false, message: "Сесію не знайдено" });
+    if (session.isFinished || session.status === "finished") {
+      return res.status(400).json({ success: false, message: "Сесію вже завершено" });
+    }
+
+    const paused = !(req.body && req.body.paused === false);
+    const now = Date.now();
+    const $set = {};
+    if (paused && !session.pausedAt) {
+      $set.pausedAt = new Date(now);
+    } else if (!paused && session.pausedAt) {
+      $set.pausedAt = null;
+      // час на паузі учневі повертається: кінець поточного етапу зсувається на її тривалість
+      const pausedMs = Math.max(0, now - new Date(session.pausedAt).getTime());
+      const deadline = sessionBlockDeadlineMs(session);
+      if (deadline != null) {
+        $set[Number(session.currentBlock) === 2 ? "block2EndsAt" : "block1EndsAt"] = new Date(deadline + pausedMs);
+      }
+    }
+    if (Object.keys($set).length) await Session.updateOne({ _id: sessionId }, { $set });
+
+    const after = { ...session, ...$set };
+    const deadline = sessionBlockDeadlineMs(after);
+    const from = after.pausedAt ? new Date(after.pausedAt).getTime() : now;
+    const timeLeftSeconds = deadline == null ? null : Math.max(0, Math.floor((deadline - from) / 1000));
+
+    require("../helpers/realtime").emitToStudents("session-pause", { sessionId, paused, timeLeftSeconds });
+    if (session.computerNumber) require("./computerController").emitComputerState(session.computerNumber);
+    return res.json({ success: true, sessionId, paused, timeLeftSeconds });
+  } catch (err) {
+    console.error("[adminPauseActiveSession]", err);
     return res.status(500).json({ success: false, message: "Помилка сервера" });
   }
 };
@@ -2091,7 +2148,7 @@ exports.adminSetTimer = async (req, res) => {
     const hasBlock = block === 1 || block === 2;
     if (hasBlock) filter.currentBlock = block;
 
-    const sessions = await Session.find(filter).select("currentBlock inBreak startedAt block1EndsAt block2EndsAt").lean();
+    const sessions = await Session.find(filter).select("currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt").lean();
     const now = Date.now();
     const timerUpdatedAt = new Date(now);
     const ops = [];
@@ -2100,9 +2157,11 @@ exports.adminSetTimer = async (req, res) => {
     for (const session of sessions) {
       const blockNo = Number(session.currentBlock);
       const field = blockNo === 1 ? "block1EndsAt" : blockNo === 2 ? "block2EndsAt" : "";
+      // на паузі залишок рахується від моменту призупинення, а не від цієї миті
+      const base = session.pausedAt ? new Date(session.pausedAt).getTime() : now;
       let endsAt;
       if (mode === "set") {
-        endsAt = now + seconds * 1000;
+        endsAt = base + seconds * 1000;
       } else {
         // додаємо до поточного кінця етапу; якщо час уже вийшов — рахуємо від цієї миті
         const current = sessionBlockDeadlineMs(session);
@@ -2110,7 +2169,7 @@ exports.adminSetTimer = async (req, res) => {
           skipped++;
           continue;
         }
-        endsAt = seconds > 0 ? Math.max(now, current) + seconds * 1000 : Math.max(now, current + seconds * 1000);
+        endsAt = seconds > 0 ? Math.max(base, current) + seconds * 1000 : Math.max(base, current + seconds * 1000);
       }
       const $set = { timerUpdatedAt };
       if (field) $set[field] = new Date(endsAt);

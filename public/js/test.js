@@ -535,6 +535,8 @@ var studentId;
         return;
       }
 
+      setSessionPaused(!!(sessionPayload.timer && sessionPayload.timer.paused));
+
       if (!isServiceTestAccount() && sessionPayload.session && sessionPayload.session.inBreak === true) {
         electiveDisplayName = selectedElective || "";
         timerMode = "student";
@@ -2549,6 +2551,7 @@ var studentId;
         handleSessionClosed("Сесію достроково завершено адміністратором.");
         return;
       }
+      if (d.success && d.timer) setSessionPaused(!!d.timer.paused);
       if (d.success && d.timer && typeof d.timer.timeLeftSeconds === "number") {
         if (d.timer.phase && d.timer.phase !== "break") {
           timerPhase = d.timer.phase;
@@ -2664,6 +2667,12 @@ var studentId;
           } catch (_) {}
         }
       });
+      // адмін призупинив або продовжив саме цю сесію
+      channel.bind("session-pause", (e) => {
+        if (!e || !sessionId || String(e.sessionId) !== String(sessionId)) return;
+        setSessionPaused(!!e.paused, e.timeLeftSeconds);
+        tickTimer();
+      });
       channel.bind("session-closed", (e) => {
         if (e && sessionId && String(e.sessionId) === String(sessionId)) {
           handleSessionClosed("Сесію достроково завершено адміністратором.");
@@ -2690,6 +2699,41 @@ var studentId;
   }
 
 
+  /* ---------- пауза сесії (вмикає адміністратор) ---------- */
+  let sessionPaused = false;
+
+  function setSessionPaused(paused, secondsLeft) {
+    const n = Number(secondsLeft);
+    if (secondsLeft != null && Number.isFinite(n)) timeLeftSeconds = Math.max(0, Math.floor(n));
+    if (paused === sessionPaused) return;
+    sessionPaused = paused;
+    const old = document.getElementById("sessionPausedOverlay");
+    if (!paused) {
+      if (old) old.remove();
+      showToast("Сесію продовжено. Можна працювати далі.");
+      return;
+    }
+    if (old) return;
+    try {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    } catch (_) {}
+    const o = document.createElement("div");
+    o.id = "sessionPausedOverlay";
+    o.tabIndex = -1;
+    o.style.cssText =
+      "position:fixed;inset:0;z-index:99998;background:rgba(15,28,70,.92);display:flex;align-items:center;justify-content:center;padding:20px;";
+    o.innerHTML =
+      '<div style="background:#fff;border-radius:20px;padding:30px 26px;max-width:440px;text-align:center;border-top:6px solid #f5a623;font-family:Segoe UI,Arial,sans-serif">' +
+      '<div style="font-size:2.6rem">⏸</div><h2 style="margin:8px 0;color:#1f3c88">Тестування призупинено</h2>' +
+      '<p style="color:#54627f;line-height:1.5;margin:0">Адміністратор тимчасово призупинив вашу сесію. Час зупинено — він не втрачається. Зачекайте, доки сесію продовжать.</p></div>';
+    // поки пауза — клавіатура не доходить до питань під заставкою
+    o.addEventListener("keydown", (ev) => ev.stopPropagation());
+    document.body.appendChild(o);
+    try {
+      o.focus();
+    } catch (_) {}
+  }
+
   function startTimerDisplay() {
     if (timerInterval) clearInterval(timerInterval);
     clearStudentResync();
@@ -2710,6 +2754,12 @@ var studentId;
     if (!els.timer) return;
     if (timerMode === "student" && timerPhase === "break") {
       els.timer.textContent = "—";
+      return;
+    }
+    if (sessionPaused) {
+      // на паузі показуємо залишок, але не зменшуємо його
+      const t = Math.max(0, timeLeftSeconds);
+      els.timer.textContent = `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
       return;
     }
     if (timeLeftSeconds <= 0) {

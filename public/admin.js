@@ -3034,11 +3034,11 @@ function pcBrowser(ua) {
 
 function pcState(c) {
   if (c.blocked) return "blocked";
-  if (c.session) return "test";
+  if (c.session) return c.session.paused ? "paused" : "test";
   return pcIsOnline(c) ? "online" : "offline";
 }
 
-const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", online: "На зв’язку", offline: "Не на зв’язку" };
+const PC_STATE_LABEL = { blocked: "Заблоковано", test: "Проходить тест", paused: "Сесію призупинено", online: "На зв’язку", offline: "Не на зв’язку" };
 
 // --- групи комп'ютерів ---
 let pcGroups = []; // [{ id, name }]
@@ -3127,7 +3127,7 @@ function renderComputers() {
       const pct = s ? s.progress : 0;
       const who = s
         ? `<div class="pc-who"><strong>${escapeCell(s.fullName || s.login)}</strong><span>${escapeCell(s.className || "")} · ${escapeCell(s.login)}</span></div>
-           <div class="pc-prog"><div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 12 ? pct + "%" : ""}</div></div><span>${s.answeredCount}/${s.totalQuestions} · блок ${s.currentBlock}${s.inBreak ? " · перерва" : ""}</span></div>`
+           <div class="pc-prog"><div class="progress-bar"><div class="progress-fill" style="width:${pct}%">${pct > 12 ? pct + "%" : ""}</div></div><span>${s.answeredCount}/${s.totalQuestions} · блок ${s.currentBlock}${s.inBreak ? " · перерва" : ""}${s.paused ? " · пауза" : ""}</span></div>`
         : c.lastUserName || c.lastLogin
         ? `<div class="pc-who muted"><strong>${escapeCell(c.lastUserName || c.lastLogin)}</strong><span>останній вхід · ${escapeCell(c.lastLogin)}</span></div>`
         : `<div class="pc-who muted"><span>Ще ніхто не входив</span></div>`;
@@ -3150,6 +3150,11 @@ function renderComputers() {
         <div class="pc-actions">
           <button type="button" class="pc-act ${c.blocked ? "pc-act-ok" : "pc-act-bad"}" data-act="block">${c.blocked ? "🔓 Розблокувати" : "🔒 Заблокувати"}</button>
           <button type="button" class="pc-act" data-act="note">Нотатка</button>
+          ${
+            s && hasPerm("sessions")
+              ? `<button type="button" class="pc-act ${s.paused ? "pc-act-ok" : "pc-act-warn"}" data-act="pause">${s.paused ? "▶ Продовжити сесію" : "⏸ Призупинити сесію"}</button>`
+              : ""
+          }
           ${s ? '<button type="button" class="pc-act" data-act="finish">Завершити сесію</button>' : ""}
           <button type="button" class="pc-act" data-act="rename" title="Задати інший номер на цьому ПК">№ ➜</button>
           <button type="button" class="pc-act" data-act="reset" title="Попросити ПК ввести номер заново">Скинути №</button>
@@ -3344,6 +3349,12 @@ pcGrid?.addEventListener("click", async (e) => {
     } else if (act === "reset") {
       if (!window.confirm(`Попросити комп'ютер № ${c.number} ввести номер заново?`)) return;
       await pcApi(`/admin/computers/${encodeURIComponent(c.id)}/reset`, "POST", {});
+    } else if (act === "pause" && c.session) {
+      const next = !c.session.paused;
+      await pcApi(`/admin/active-sessions/${encodeURIComponent(c.session.sessionId)}/pause`, "POST", { paused: next });
+      c.session = { ...c.session, paused: next };
+      renderComputers();
+      showToast(next ? `Сесію на ПК № ${c.number} призупинено` : `Сесію на ПК № ${c.number} продовжено`, "success");
     } else if (act === "finish" && c.session) {
       if (!window.confirm(`Достроково завершити сесію учня ${c.session.fullName || c.session.login}?`)) return;
       await pcApi(`/admin/active-sessions/${encodeURIComponent(c.session.sessionId)}/finish`, "POST", {});
@@ -4287,7 +4298,7 @@ if (activeSessionsBody) {
 // Start auto-refresh by default
 startAutoRefresh();
 
-// ===== Вкладка «Таймер»: додати / забрати / встановити час усім, групі, етапу або вибраним учням =====
+// ===== Вкладка «Таймер»: додати / забрати / встановити час усім, групі або вибраним учням =====
 const tmBody = document.getElementById("tmBody");
 const tmSelected = new Set();
 let tmMode = "add"; // add | sub | set
@@ -4311,6 +4322,7 @@ function tmDurationText(seconds) {
 
 /** Залишок часу етапу в секундах; null — відлік зараз не йде (перерва або етап не розпочато). */
 function tmLeft(session) {
+  if (session && session.paused) return session.pausedLeftSeconds == null ? null : Number(session.pausedLeftSeconds);
   if (!session || session.inBreak || !session.blockEndsAt) return null;
   const end = new Date(session.blockEndsAt).getTime();
   if (Number.isNaN(end)) return null;
@@ -4335,7 +4347,6 @@ function tmAfter(session) {
 function tmFilters() {
   return {
     groupId: String(document.getElementById("setTimerGroup")?.value || ""),
-    block: Number(document.getElementById("tmBlock")?.value) || 0,
     q: String(document.getElementById("tmSearch")?.value || "").trim().toLowerCase(),
   };
 }
@@ -4348,7 +4359,6 @@ function tmShownSessions() {
   }
   return (Array.isArray(activeSessions) ? activeSessions : []).filter((s) => {
     if (numbers && !numbers.has(String(s.computerNumber || ""))) return false;
-    if (f.block && Number(s.currentBlock) !== f.block) return false;
     if (f.q) {
       const hay = `${s.fullName || ""} ${s.login || ""} ${s.className || ""} ${s.computerNumber || ""}`.toLowerCase();
       if (!hay.includes(f.q)) return false;
@@ -4379,7 +4389,7 @@ function tmLeftCell(session) {
   if (session.inBreak) return `<span class="tm-muted">перерва</span>`;
   const left = tmLeft(session);
   if (left == null) return `<span class="tm-muted">—</span>`;
-  return `<span class="tm-time-val${left <= 300 ? " low" : ""}">${tmFormat(left)}</span>`;
+  return `<span class="tm-time-val${left <= 300 ? " low" : ""}">${tmFormat(left)}</span>${session.paused ? ' <span class="tm-muted">⏸ пауза</span>' : ""}`;
 }
 
 function tmAfterCell(session) {
@@ -4441,7 +4451,7 @@ function renderTimerTab() {
     const f = tmFilters();
     const scope = picked.length
       ? `позначені учні: ${picked.length}`
-      : f.groupId || f.block || f.q
+      : f.groupId || f.q
       ? `усі показані в таблиці: ${shown.length}`
       : `усі активні сесії: ${shown.length}`;
     summary.textContent = `Зміна торкнеться — ${scope}`;
@@ -4476,7 +4486,7 @@ document.getElementById("tmPresets")?.addEventListener("click", (e) => {
 });
 
 ["tmMinutes", "tmSeconds", "tmSearch"].forEach((id) => document.getElementById(id)?.addEventListener("input", renderTimerTab));
-["setTimerGroup", "tmBlock"].forEach((id) => document.getElementById(id)?.addEventListener("change", renderTimerTab));
+document.getElementById("setTimerGroup")?.addEventListener("change", renderTimerTab);
 
 tmBody?.addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-tm-sid]");
@@ -4522,12 +4532,10 @@ document.getElementById("tmApplyBtn")?.addEventListener("click", async () => {
     whom = picked.length ? `позначених учнів (${list.length})` : `знайдених учнів (${list.length})`;
   } else {
     if (f.groupId) payload.groupId = f.groupId;
-    if (f.block) payload.block = f.block;
     const groupSel = document.getElementById("setTimerGroup");
-    const parts = [];
-    if (f.groupId) parts.push(`групи «${groupSel.options[groupSel.selectedIndex].text}»`);
-    if (f.block) parts.push(`${f.block}-го етапу`);
-    whom = parts.length ? `сесій ${parts.join(", ")} (${list.length})` : `УСІХ активних сесій (${list.length})`;
+    whom = f.groupId
+      ? `сесій групи «${groupSel.options[groupSel.selectedIndex].text}» (${list.length})`
+      : `УСІХ активних сесій (${list.length})`;
   }
   const what =
     tmMode === "add"

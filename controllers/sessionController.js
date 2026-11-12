@@ -36,7 +36,12 @@ function block2DeadlineMs(session) {
   return new Date(session.block2EndsAt).getTime();
 }
 
+/** Таймер сесії для учня; на паузі залишок «заморожено» на момент призупинення. */
 function buildTimerForSession(session, user) {
+  return { ...buildTimerCore(session, user), paused: !!session.pausedAt };
+}
+
+function buildTimerCore(session, user) {
   if (isServiceAccountUser(user)) {
     return {
       timeLeftSeconds: 7200,
@@ -46,7 +51,7 @@ function buildTimerForSession(session, user) {
     };
   }
 
-  const now = Date.now();
+  const now = session.pausedAt ? new Date(session.pausedAt).getTime() : Date.now();
 
   if (session.inBreak) {
     return {
@@ -82,6 +87,9 @@ function findQuestionInSession(session, questionId) {
 }
 
 function assertStudentMaySaveAnswer(session, user, question) {
+  if (session.pausedAt) {
+    return { ok: false, message: "Сесію призупинено адміністратором." };
+  }
   if (isServiceAccountUser(user)) return { ok: true };
   if (session.inBreak) {
     return { ok: false, message: "Під час перерви збереження відповідей недоступне." };

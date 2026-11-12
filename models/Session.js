@@ -51,6 +51,8 @@ const sessionSchema = new mongoose.Schema(
     block2EndsAt: { type: Date, default: null },
     /** Коли таймер цієї сесії останній раз змінено з адмінки. */
     timerUpdatedAt: { type: Date, default: null },
+    /** Сесію призупинено адміністратором (з цього моменту відлік часу стоїть); null — сесія йде. */
+    pausedAt: { type: Date, default: null },
     /** Між етапами: перерва (сесія в БД активна). */
     inBreak: { type: Boolean, default: false },
     /** Звіт для адмінки після finish або імпорту. */
