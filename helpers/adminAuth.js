@@ -9,7 +9,7 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const AppSecret = require("../models/AppSecret");
 
-/** Головний адміністратор: лише цей обліковий запис керує адміністраторами та їхніми ролями. */
+/** Захищений обліковий запис: інші адміністратори не можуть його змінити чи видалити. */
 const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "pash7750@gmail.com").trim().toLowerCase();
 
 /** Вбудований службовий вхід (login "admin"), не має запису в БД. */
@@ -17,7 +17,8 @@ const BUILTIN_ADMIN_ID = "admin";
 
 const PERMISSIONS = {
   exam: "Доступ учнів: відкриття тестування, варіант, коди етапів",
-  sessions: "Активні сесії: перегляд, завершення, таймер",
+  "sessions.view": "Активні сесії: перегляд",
+  sessions: "Активні сесії: завершення, таймер",
   students: "Учні: імпорт, облікові записи, картки",
   "results.view": "Результати: перегляд та експорт",
   "results.grade": "Результати: ручна перевірка відповідей",
@@ -29,20 +30,17 @@ const PERMISSIONS = {
 };
 const ALL_PERMISSIONS = Object.keys(PERMISSIONS);
 
-/** Право "admins" роль не дає: воно є лише в головного адміністратора (OWNER_EMAIL). */
-const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== "admins");
-
 /** Порядок = порядок у списках інтерфейсу. */
 const ROLES = {
   admin: {
     label: "Адміністратор",
-    description: "Усі розділи панелі, крім керування адміністраторами — воно доступне лише головному адміністратору.",
-    permissions: ADMIN_PERMISSIONS,
+    description: "Усі розділи панелі, зокрема керування адміністраторами та їхніми ролями.",
+    permissions: ALL_PERMISSIONS,
   },
   teacher: {
     label: "Учитель",
-    description: "Перегляд та експорт результатів, ручна перевірка відповідей.",
-    permissions: ["results.view", "results.grade"],
+    description: "Перегляд активних сесій і створення тестів.",
+    permissions: ["sessions.view", "tests"],
   },
 };
 const STAFF_ROLES = Object.keys(ROLES);
@@ -59,12 +57,9 @@ function isOwnerLogin(login) {
   return !!OWNER_EMAIL && String(login || "").trim().toLowerCase() === OWNER_EMAIL;
 }
 
-/** Права облікового запису: за роллю, а головному адміністратору — ще й керування адміністраторами. */
-function permissionsFor(login, role) {
+function permissionsFor(role) {
   const r = ROLES[normalizeRole(role)];
-  if (!r) return [];
-  const owner = isOwnerLogin(login) && normalizeRole(role) === "admin";
-  return owner ? r.permissions.concat("admins") : r.permissions.slice();
+  return r ? r.permissions.slice() : [];
 }
 
 function rolesCatalog() {
@@ -149,7 +144,7 @@ function clearAuthCookie(req, res) {
 // ===== Поточний адміністратор =====
 function staffFrom({ id, login, name, role }) {
   const r = normalizeRole(role);
-  return { id: String(id), login, name: name || "", role: r, permissions: permissionsFor(login, r) };
+  return { id: String(id), login, name: name || "", role: r, permissions: permissionsFor(r) };
 }
 
 /** Короткий кеш, щоб опитування адмінки не ходило в БД за роллю на кожен запит. */
@@ -209,13 +204,12 @@ function staffForClient(staff) {
     role: staff.role,
     roleLabel: ROLES[staff.role].label,
     permissions: staff.permissions,
-    isOwner: staff.permissions.includes("admins"),
     assignableRoles: staff.permissions.includes("admins") ? STAFF_ROLES.slice() : [],
   };
 }
 
 /**
- * Головний адміністратор (OWNER_EMAIL) завжди має існувати з роллю admin.
+ * Захищений обліковий запис (OWNER_EMAIL) завжди має існувати з роллю admin.
  * Якщо запису немає — створюється з випадковим паролем (вхід — через Google або після зміни пароля).
  */
 async function ensureOwner() {
@@ -227,13 +221,13 @@ async function ensureOwner() {
     existing.isActive = true;
     await existing.save();
     forgetStaff(existing._id);
-    console.log(`[roles] ${OWNER_EMAIL} — головний адміністратор.`);
+    console.log(`[roles] ${OWNER_EMAIL} — роль адміністратора відновлено.`);
     return;
   }
   const password = crypto.randomBytes(9).toString("base64url");
-  await User.create({ name: "Головний адміністратор", login: OWNER_EMAIL, password, role: "admin", isActive: true });
+  await User.create({ name: "Адміністратор", login: OWNER_EMAIL, password, role: "admin", isActive: true });
   console.log(
-    `[roles] Створено головного адміністратора ${OWNER_EMAIL}. Тимчасовий пароль: ${password} (змініть його в розділі «Адміністратори»).`
+    `[roles] Створено адміністратора ${OWNER_EMAIL}. Тимчасовий пароль: ${password} (змініть його в розділі «Адміністратори»).`
   );
 }
 

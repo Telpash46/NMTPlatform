@@ -81,7 +81,7 @@ router.get("/admin/realtime-config", getRealtimeConfig);
 router.post("/computer/register", computers.registerComputer);
 router.post("/realtime/auth", computers.realtimeAuth);
 router.post("/admin/computers/:id/reset", can("computers"), computers.resetComputerNumber);
-router.get("/admin/computers", can("computers", "sessions"), computers.getComputers);
+router.get("/admin/computers", can("computers", "sessions.view"), computers.getComputers);
 router.post("/admin/computers", can("computers"), computers.createComputer);
 router.post("/admin/computers/:id", can("computers"), computers.updateComputer);
 router.delete("/admin/computers/:id", can("computers"), computers.deleteComputer);
@@ -101,7 +101,7 @@ router.post("/admin/results/bulk-delete", can("results.manage"), bulkDeleteResul
 router.post("/admin/students/bulk-delete", can("students"), bulkDeleteStudents);
 router.get("/admin/results", can("results.view"), (req, res) => serveCached(req, res, getAdminResults, "results"));
 router.get("/admin/results-lite", can("results.view"), (req, res) => serveCached(req, res, getAdminResultsLite, "resultslite"));
-router.get("/admin/active-sessions", can("sessions"), getAdminActiveSessions);
+router.get("/admin/active-sessions", can("sessions.view"), getAdminActiveSessions);
 router.post("/admin/active-sessions/:sessionId/finish", can("sessions"), adminFinishActiveSession);
 router.get("/admin/results/:sessionId/details", can("results.view"), (req, res) => serveCached(req, res, getAdminResultDetails, "details"));
 router.post("/admin/results/:sessionId/grade-question", can("results.grade"), postGradeQuestionForSession);

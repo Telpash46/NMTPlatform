@@ -16,7 +16,7 @@ function hasPerm(...perms) {
 const SECTION_PERMS = {
   "exam-gate": ["exam"],
   "test-builder": ["tests"],
-  sessions: ["sessions"],
+  sessions: ["sessions.view"],
   import: ["students"],
   students: ["students"],
   results: ["results.view"],
@@ -4050,9 +4050,12 @@ function buildActiveRow(session) {
     const subjectDisplay = session.currentQuestionSubject || "—";
 
     const timeAgo = formatTimeAgo(session.startedAt);
-    const endBtn = `<button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
-      String(session.sessionId || "")
-    )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>`;
+    // достроково завершувати сесію може лише роль із правом керування сесіями
+    const endBtn = hasPerm("sessions")
+      ? `<button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
+          String(session.sessionId || "")
+        )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>`
+      : "";
 
     if (!activeViewOld) {
       // шапка учня: ПІБ та основні дані одним рядком на всю ширину таблиці
@@ -4096,11 +4099,7 @@ function buildActiveRow(session) {
       <td data-label="Предмет питання" class="c-qsubject">${escapeCell(subjectDisplay)}</td>
       <td data-label="Прошло часу" class="c-elapsed" data-started="${escapeCell(String(session.startedAt || ""))}" style="font-size: 0.85rem;">${escapeCell(timeAgo)} тому</td>
       <td data-label="Статус" class="c-status">${statusBadge}</td>
-      <td data-label="Дія" style="text-align:center;">
-        <button type="button" class="end-session-btn" data-end-session-id="${escapeCell(
-          String(session.sessionId || "")
-        )}" title="Достроково завершити сесію" aria-label="Достроково завершити сесію">✕</button>
-      </td>
+      <td data-label="Дія" style="text-align:center;">${endBtn || "—"}</td>
     `;
 
     return tr;
@@ -4539,13 +4538,13 @@ function renderAdminAccounts() {
       .map((a) => {
         const isMe = me && me === a.id;
         return `<tr data-admin-id="${escapeCell(a.id)}">
-          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}${a.isOwner ? `<span class="pill pill-mid acc-you">головний</span>` : ""}</td>
+          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
           <td>${escapeCell(a.name || "—")}</td>
           <td><span class="pill pill-none">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
           <td>${escapeCell(formatDate(a.createdAt))}</td>
           <td><div class="row-actions">
-            <button type="button" class="details-btn" data-admin-act="edit">Змінити</button>
-            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : a.isOwner ? "disabled" : ""}>Видалити</button>
+            <button type="button" class="details-btn" data-admin-act="edit" ${a.canEdit === false ? 'disabled title="Цей обліковий запис змінює лише його власник"' : ""}>Змінити</button>
+            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : a.canDelete === false ? 'disabled title="Цей обліковий запис видалити не можна"' : ""}>Видалити</button>
           </div></td>
         </tr>`;
       })
@@ -4576,8 +4575,8 @@ function setAdminAccForm(account) {
   adminAccEditId = account ? account.id : "";
   document.getElementById("adminAccEmail").value = account ? account.email : "";
   document.getElementById("adminAccName").value = account ? account.name || "" : "";
-  // e-mail і роль головного адміністратора незмінні — поля лишаються для довідки
-  const ownerRow = !!account && !!account.isOwner;
+  // у захищеного запису e-mail і роль незмінні — поля лишаються для довідки
+  const ownerRow = !!account && !!account.identityLocked;
   setAdminRoleSelect(account ? account.role : "admin", ownerRow);
   document.getElementById("adminAccEmail").readOnly = ownerRow;
   const pw = document.getElementById("adminAccPassword");

@@ -1595,15 +1595,20 @@ const ADMIN_FILTER = { role: { $in: adminAuth.STAFF_ROLES }, isActive: { $ne: fa
 const ADMIN_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ADMIN_PASSWORD_MIN = 8;
 
-function adminRow(u) {
+/** Захищений запис (OWNER_EMAIL) змінює лише він сам; e-mail і роль у нього незмінні, видалити його не можна. */
+function adminRow(u, req) {
   const role = adminAuth.normalizeRole(u.role);
+  const isProtected = adminAuth.isOwnerLogin(u.login);
+  const isSelf = !!(req && req.staff && req.staff.id === String(u._id));
   return {
     id: String(u._id),
     email: u.login,
     name: u.name || "",
     role,
     roleLabel: adminAuth.ROLES[role] ? adminAuth.ROLES[role].label : role,
-    isOwner: adminAuth.isOwnerLogin(u.login),
+    canEdit: !isProtected || isSelf,
+    canDelete: !isProtected && !isSelf,
+    identityLocked: isProtected,
     createdAt: toIsoString(u.createdAt),
   };
 }
@@ -1623,14 +1628,15 @@ function parseAdminInput(body, { passwordRequired }) {
   return { fields: { email, password, name, role } };
 }
 
-// Маршрути нижче доступні лише головному адміністратору (право "admins", див. helpers/adminAuth.js).
-const OWNER_LOCKED_MSG = "E-mail і роль головного адміністратора змінити не можна";
+// Маршрути нижче потребують права "admins" (див. helpers/adminAuth.js).
+const OWNER_LOCKED_MSG = "E-mail і роль цього облікового запису змінити не можна";
+const OWNER_FOREIGN_MSG = "Цей обліковий запис може змінювати лише його власник";
 
 /** GET /admin/admins — список адміністраторів (без паролів) */
 exports.getAdminAccounts = async (req, res) => {
   try {
     const users = await User.find(ADMIN_FILTER).select("login name role createdAt").sort({ createdAt: 1, _id: 1 }).lean();
-    res.json({ success: true, admins: users.map(adminRow) });
+    res.json({ success: true, admins: users.map((u) => adminRow(u, req)) });
   } catch (err) {
     console.error("[getAdminAccounts]", err);
     res.status(500).json({ success: false, admins: [], message: "Не вдалося отримати список адміністраторів" });
@@ -1654,7 +1660,7 @@ exports.createAdminAccount = async (req, res) => {
       role,
       isActive: true,
     });
-    res.json({ success: true, admin: adminRow(user) });
+    res.json({ success: true, admin: adminRow(user, req) });
   } catch (err) {
     if (err && err.code === 11000) {
       return res.status(409).json({ success: false, message: "Такий e-mail уже використовується" });
@@ -1676,8 +1682,13 @@ exports.updateAdminAccount = async (req, res) => {
     const f = parsed.fields;
     const currentRole = adminAuth.normalizeRole(user.role);
     const roleChanges = !!f.role && f.role !== currentRole;
-    if (adminAuth.isOwnerLogin(user.login) && (roleChanges || f.email !== user.login)) {
-      return res.status(400).json({ success: false, message: OWNER_LOCKED_MSG });
+    if (adminAuth.isOwnerLogin(user.login)) {
+      if (req.staff.id !== String(user._id)) {
+        return res.status(403).json({ success: false, message: OWNER_FOREIGN_MSG });
+      }
+      if (roleChanges || f.email !== user.login) {
+        return res.status(400).json({ success: false, message: OWNER_LOCKED_MSG });
+      }
     }
     if (roleChanges) user.role = f.role;
     if (f.email !== user.login) {
@@ -1690,7 +1701,7 @@ exports.updateAdminAccount = async (req, res) => {
     if (f.password) user.password = f.password;
     await user.save();
     adminAuth.forgetStaff(user._id);
-    res.json({ success: true, admin: adminRow(user) });
+    res.json({ success: true, admin: adminRow(user, req) });
   } catch (err) {
     if (err && err.code === 11000) {
       return res.status(409).json({ success: false, message: "Такий e-mail уже використовується" });
@@ -1707,8 +1718,11 @@ exports.deleteAdminAccount = async (req, res) => {
     if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
     const user = await User.findOne({ _id: id, ...ADMIN_FILTER }).select("login").lean();
     if (!user) return res.status(404).json({ success: false, message: "Адміністратора не знайдено" });
-    if (id === req.staff.id || adminAuth.isOwnerLogin(user.login)) {
-      return res.status(400).json({ success: false, message: "Обліковий запис головного адміністратора видалити не можна" });
+    if (id === req.staff.id) {
+      return res.status(400).json({ success: false, message: "Не можна видалити акаунт, під яким ви увійшли" });
+    }
+    if (adminAuth.isOwnerLogin(user.login)) {
+      return res.status(403).json({ success: false, message: "Цей обліковий запис видалити не можна" });
     }
     await User.deleteOne({ _id: id });
     adminAuth.forgetStaff(id);
