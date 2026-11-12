@@ -1,7 +1,7 @@
 /* Розбір помилок для учня: вибір тестування, бали за предметами, кожне питання з правильною відповіддю. */
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { sessions: [], currentId: "", answers: [], mode: "wrong", subject: "" };
+  const state = { sessions: [], currentId: "", answers: [], mode: "wrong", subject: "", closed: false };
 
   function esc(s) {
     const d = document.createElement("div");
@@ -138,18 +138,59 @@
   async function api(url) {
     const res = await fetch(url, { cache: "no-store" });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) {
-      // сесія розбору завершилась або розбір закрили — повертаємо на вхід
+    if (res.status === 401) {
       window.location.href = "/";
+      throw new Error("redirect");
+    }
+    if (res.status === 403) {
+      // розбір закрили — показуємо повідомлення й повертаємо на вхід
+      closeReview(data && data.message);
       throw new Error("redirect");
     }
     if (!res.ok || data.success === false) throw new Error(data.message || "Помилка сервера");
     return data;
   }
 
-  function setStatus(text) {
-    $("status").textContent = text || "";
-    $("status").classList.toggle("hidden", !text);
+  /** Розбір закрили: блокуємо сторінку, показуємо повідомлення і повертаємось на вхід. */
+  function closeReview(message) {
+    if (state.closed) return;
+    state.closed = true;
+    const overlay = $("closedOverlay");
+    if (overlay) {
+      const text = overlay.querySelector("p");
+      if (text && message) text.textContent = String(message);
+      overlay.classList.remove("hidden");
+    }
+    setTimeout(() => {
+      window.location.href = "/";
+    }, 1400);
+  }
+
+  function setStatus(text, loading) {
+    const status = $("status");
+    if (!status) return;
+    const label = $("statusText");
+    if (label) label.textContent = text || "";
+    status.classList.toggle("loading", !!loading);
+    status.classList.toggle("hidden", !text);
+  }
+
+  /** Поки вантажиться розбір — показуємо каркас майбутніх карток, а не порожній екран. */
+  function renderSkeleton() {
+    $("summaryCard").classList.add("hidden");
+    $("questionList").innerHTML = Array.from({ length: 3 })
+      .map(
+        () => `<div class="skel-card" aria-hidden="true">
+          <div class="skel-line sm"></div>
+          <div class="skel-line lg"></div>
+          <div class="skel-line"></div>
+          <div class="skel-line"></div>
+          <div class="skel-line sm"></div>
+        </div>`
+      )
+      .join("");
+    $("questionsBox").classList.add("loading");
+    $("questionsBox").classList.remove("hidden");
   }
 
   function renderSessions() {
@@ -208,6 +249,7 @@
     $("questionList").innerHTML = list.length
       ? list.map(questionCard).join("")
       : `<div class="card status">${state.mode === "wrong" ? "Помилок немає — усі відповіді правильні 🎉" : "Питань немає."}</div>`;
+    $("questionsBox").classList.remove("loading");
     $("questionsBox").classList.remove("hidden");
   }
 
@@ -215,8 +257,8 @@
     state.currentId = id;
     renderSessions();
     $("summaryCard").classList.add("hidden");
-    $("questionsBox").classList.add("hidden");
-    setStatus("Завантаження розбору…");
+    renderSkeleton();
+    setStatus("Завантаження розбору…", true);
     try {
       const data = await api(`/review/sessions/${encodeURIComponent(id)}`);
       if (state.currentId !== id) return; // поки вантажилось, обрали іншу сесію
@@ -225,7 +267,10 @@
       renderSummary(data.session || {});
       renderQuestions();
     } catch (e) {
-      if (e.message !== "redirect") setStatus(e.message || "Не вдалося завантажити розбір.");
+      if (e.message !== "redirect") {
+        setStatus(e.message || "Не вдалося завантажити розбір.");
+        $("questionsBox").classList.add("hidden");
+      }
     }
   }
 
@@ -242,7 +287,73 @@
       await openSession(state.sessions[0].id);
     } catch (e) {
       if (e.message !== "redirect") setStatus(e.message || "Не вдалося завантажити дані.");
+    } finally {
+      startReviewRealtime();
+      startReviewPolling();
     }
+  }
+
+  /* --- розбір закрили в реальному часі --- */
+  function applyGate(data) {
+    if (!data || typeof data !== "object") return;
+    const testingOpen = data.testingOpen === true;
+    const reviewOpen = data.reviewOpen;
+    if (testingOpen || reviewOpen === false) {
+      closeReview(testingOpen ? "Тестування знову відкрито — розбір помилок недоступний." : "Розбір помилок закрито адміністратором.");
+    }
+  }
+
+  function loadPusherScript() {
+    return new Promise((resolve, reject) => {
+      if (window.Pusher) return resolve();
+      const s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js";
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  let realtimeStarted = false;
+  async function startReviewRealtime() {
+    if (realtimeStarted) return;
+    realtimeStarted = true;
+    try {
+      const cfg = await (await fetch("/realtime-config", { cache: "no-store" })).json();
+      if (!cfg || !cfg.enabled) return;
+      await loadPusherScript();
+      const pusher = new window.Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+      const channel = pusher.subscribe(cfg.channel);
+      channel.bind("review-gate", (e) => {
+        if (!e || state.closed) return;
+        if (e.reviewOpen === false) closeReview("Розбір помилок закрито адміністратором.");
+      });
+      channel.bind("exam-gate", (e) => {
+        if (!e || state.closed) return;
+        if (e.testingOpen === true || e.reviewOpen === false) applyGate(e);
+      });
+    } catch (_) {
+      /* без WebSocket закриття ловить опитування нижче */
+    }
+  }
+
+  let pollTimer = null;
+  function startReviewPolling() {
+    if (pollTimer) return;
+    const check = async () => {
+      if (document.hidden || state.closed) return;
+      try {
+        const d = await (await fetch("/exam-status", { cache: "no-store" })).json();
+        if (!d || state.closed) return;
+        if (d.reviewOpen === false) {
+          closeReview(d.testingOpen ? "Тестування знову відкрито — розбір помилок недоступний." : "Розбір помилок закрито адміністратором.");
+        }
+      } catch (_) {}
+    };
+    pollTimer = setInterval(check, 10000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) check();
+    });
   }
 
   $("sessionList").addEventListener("click", (e) => {

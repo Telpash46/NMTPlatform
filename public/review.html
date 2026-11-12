@@ -25,7 +25,45 @@
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
     .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
     .card .desc { margin: 0 0 12px; color: var(--muted); font-size: 0.88rem; }
-    .status { color: var(--muted); padding: 24px 0; text-align: center; }
+    .status { color: var(--muted); padding: 24px 0; text-align: center; display: flex; align-items: center; justify-content: center; gap: 12px; }
+    .status.hidden { display: none !important; }
+    .status:not(.loading) .loader-ring { display: none; }
+
+    /* --- прелоадер --- */
+    .loader-ring {
+      flex: none; width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid var(--primary-soft); border-top-color: var(--primary);
+      animation: review-spin 0.8s linear infinite;
+    }
+    @keyframes review-spin { to { transform: rotate(360deg); } }
+
+    /* --- скелетон розбору --- */
+    #questionsBox.loading .filters { display: none; }
+    .skel-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+    .skel-line {
+      height: 14px; border-radius: 8px; margin-bottom: 10px;
+      background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+      background-size: 300% 100%;
+      animation: review-shimmer 1.2s ease-in-out infinite;
+    }
+    .skel-line.sm { height: 10px; width: 38%; }
+    .skel-line.lg { height: 42px; }
+    @keyframes review-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+    /* --- «розбір закрито» --- */
+    .closed-overlay {
+      position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+      padding: 20px; background: rgba(16, 26, 54, 0.55); backdrop-filter: blur(4px);
+      animation: review-fade 0.25s ease-out;
+    }
+    .closed-card {
+      width: min(92vw, 420px); text-align: center; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 28px 24px; box-shadow: 0 24px 60px rgba(15, 28, 70, 0.3);
+    }
+    .closed-icon { font-size: 2.4rem; margin-bottom: 10px; }
+    .closed-card h2 { margin: 0 0 8px; font-size: 1.15rem; }
+    .closed-card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    @keyframes review-fade { from { opacity: 0; } to { opacity: 1; } }
 
     /* вибір сесії */
     .sess-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
@@ -112,7 +150,10 @@
       <button type="button" class="btn" id="logoutBtn">Вийти</button>
     </header>
 
-    <div id="status" class="status">Завантаження…</div>
+    <div id="status" class="status loading">
+      <span class="loader-ring" aria-hidden="true"></span>
+      <span id="statusText">Завантаження…</span>
+    </div>
 
     <section id="sessionCard" class="card hidden">
       <h2>Ваші тестування</h2>
@@ -139,6 +180,16 @@
       <div id="questionList"></div>
     </section>
   </div>
-  <script src="/review.js?v=20261112-review1"></script>
+
+  <!-- Розбір закрили, поки учень його переглядав -->
+  <div id="closedOverlay" class="closed-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="closedTitle">
+    <div class="closed-card">
+      <div class="closed-icon" aria-hidden="true">🔒</div>
+      <h2 id="closedTitle">Розбір помилок закрито</h2>
+      <p>Адміністратор закрив розбір. Повертаємось на сторінку входу…</p>
+    </div>
+  </div>
+
+  <script src="/review.js?v=20261112-review2"></script>
 </body>
 </html>

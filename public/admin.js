@@ -1451,17 +1451,17 @@ function studentRowHtml(row) {
       <td class="col-check"><input type="checkbox" class="row-check" data-sid="${sid}" ${
         selectedStudents.has(String(row.id || "")) ? "checked" : ""
       } aria-label="Вибрати" /></td>
-      <td><div class="person"><span class="avatar" style="--h:${avatarHue(row.fullName)}">${escapeCell(
+      <td data-label="ПІБ"><div class="person"><span class="avatar" style="--h:${avatarHue(row.fullName)}">${escapeCell(
         initials(row.fullName)
       )}</span><span class="person-text"><strong>${escapeCell(row.fullName || "—")}</strong>${periodChipHtml(
         row.periodId
       )}</span></div></td>
-      <td>${escapeCell(row.className || "—")}</td>
-      <td>${escapeCell(row.electiveSubject || "—")}</td>
-      <td>${escapeCell(row.login || "—")}</td>
-      <td><code class="pw">${escapeCell(row.password || "—")}</code></td>
-      <td>${escapeCell(formatDate(row.createdAt))}</td>
-      <td><div class="row-actions"><button type="button" class="details-btn" data-edit-student-id="${sid}" title="Редагувати обліковий запис">Редагувати</button><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button><button type="button" class="delete-btn" data-delete-student-id="${sid}" title="Видалити обліковий запис">${ICON_TRASH}<span>Видалити</span></button></div></td>
+      <td data-label="Клас">${escapeCell(row.className || "—")}</td>
+      <td data-label="Предмет за вибором">${escapeCell(row.electiveSubject || "—")}</td>
+      <td data-label="Логін">${escapeCell(row.login || "—")}</td>
+      <td data-label="Пароль"><code class="pw">${escapeCell(row.password || "—")}</code></td>
+      <td data-label="Створено">${escapeCell(formatDate(row.createdAt))}</td>
+      <td data-label="Дії"><div class="row-actions"><button type="button" class="details-btn" data-edit-student-id="${sid}" title="Редагувати обліковий запис">Редагувати</button><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button><button type="button" class="delete-btn" data-delete-student-id="${sid}" title="Видалити обліковий запис">${ICON_TRASH}<span>Видалити</span></button></div></td>
     </tr>`;
 }
 
@@ -4540,13 +4540,13 @@ function renderTimerTab() {
             const sid = escapeCell(String(s.sessionId));
             const on = tmSelected.has(String(s.sessionId));
             return `<tr data-tm-sid="${sid}" class="${on ? "tm-picked" : ""}">
-              <td class="tm-check"><input type="checkbox" ${on ? "checked" : ""} aria-label="Вибрати ${escapeCell(s.fullName || "")}" /></td>
-              <td><strong>${escapeCell(s.fullName || "—")}</strong><div class="tm-sub">${escapeCell(s.login || "")}</div></td>
-              <td>${escapeCell(s.className || "—")}</td>
-              <td>${s.computerNumber ? "№ " + escapeCell(s.computerNumber) : "—"}</td>
-              <td>${Number(s.currentBlock) || 1}</td>
-              <td class="tm-left"></td>
-              <td class="tm-after"></td>
+              <td class="tm-check" data-label=""><input type="checkbox" ${on ? "checked" : ""} aria-label="Вибрати ${escapeCell(s.fullName || "")}" /></td>
+              <td data-label="Учень"><strong>${escapeCell(s.fullName || "—")}</strong><div class="tm-sub">${escapeCell(s.login || "")}</div></td>
+              <td data-label="Клас">${escapeCell(s.className || "—")}</td>
+              <td data-label="ПК">${s.computerNumber ? "№ " + escapeCell(s.computerNumber) : "—"}</td>
+              <td data-label="Етап">${Number(s.currentBlock) || 1}</td>
+              <td class="tm-left" data-label="Залишилось"></td>
+              <td class="tm-after" data-label="Після зміни"></td>
             </tr>`;
           })
           .join("")
@@ -4913,11 +4913,11 @@ function renderAdminAccounts() {
       .map((a) => {
         const isMe = me && me === a.id;
         return `<tr data-admin-id="${escapeCell(a.id)}">
-          <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
-          <td>${escapeCell(a.name || "—")}</td>
-          <td><span class="pill pill-none">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
-          <td>${escapeCell(formatDate(a.createdAt))}</td>
-          <td><div class="row-actions">
+          <td data-label="E-mail"><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
+          <td data-label="Ім'я">${escapeCell(a.name || "—")}</td>
+          <td data-label="Роль"><span class="pill pill-none">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
+          <td data-label="Створено">${escapeCell(formatDate(a.createdAt))}</td>
+          <td data-label="Дії"><div class="row-actions">
             <button type="button" class="details-btn" data-admin-act="edit" ${a.canEdit === false ? 'disabled title="Цей обліковий запис змінює лише його власник"' : ""}>Змінити</button>
             <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : a.canDelete === false ? 'disabled title="Цей обліковий запис видалити не можна"' : ""}>Видалити</button>
           </div></td>

@@ -1,10 +1,33 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" translate="no" class="notranslate">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google" content="notranslate" />
   <title>НМТ-2026 | Тест</title>
   <link rel="stylesheet" href="/css/test.css?v=20260422ref-overlay" />
+  <script>
+    /* Заборона браузерного перекладу сторінки тесту та контекстного меню (ПКМ) */
+    (function () {
+      function lockTranslation() {
+        var root = document.documentElement;
+        root.setAttribute("translate", "no");
+        root.classList.add("notranslate");
+        root.setAttribute("lang", "uk");
+        if (document.body) document.body.classList.add("notranslate");
+      }
+      lockTranslation();
+      document.addEventListener("DOMContentLoaded", lockTranslation);
+      document.addEventListener(
+        "contextmenu",
+        function (event) {
+          event.preventDefault();
+          return false;
+        },
+        { capture: true }
+      );
+    })();
+  </script>
 </head>
 <body>
   <!-- Вікно 2 після входу (Вікно 1 — index.html: логін, пароль, варіант): інфо про 4-й предмет → старт сесії -->
@@ -243,6 +266,6 @@
     <img id="imagePreviewImg" class="image-preview-img" alt="" />
   </div>
 
-  <script src="/js/test.js?v=20261112-unblock1"></script>
+  <script src="/js/test.js?v=20261112-lock"></script>
 </body>
 </html>

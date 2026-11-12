@@ -2862,6 +2862,175 @@
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
+
+    /* ===== Адаптивність адмін-панелі ===== */
+    @media (max-width: 1200px) {
+      .content { padding: 22px; }
+      .topbar { padding: 11px 20px; }
+      .card { padding: 20px; }
+    }
+
+    @media (max-width: 1000px) {
+      .sidebar { width: min(300px, 86vw); }
+      .sidebar-brand { min-width: 0; }
+      .topbar { flex-wrap: wrap; row-gap: 8px; }
+      .topbar-gap { display: none; }
+      .page-title { flex: 1 1 auto; min-width: 0; }
+      .topbar-meta { order: 2; margin-left: auto; }
+      .period-switch { order: 3; flex: 1 1 100%; }
+      .period-switch select { flex: 1 1 220px; min-width: 0; max-width: none; }
+      .stat-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+    }
+
+    @media (max-width: 760px) {
+      .topbar { padding: 9px 12px; gap: 8px; }
+      .page-title { font-size: 1rem; }
+      .period-switch { gap: 6px; }
+      .period-switch select { flex: 1 1 100%; }
+      .period-switch .btn-admin { flex: 1 1 auto; }
+      .content { padding: 12px; }
+      .card { padding: 16px 14px; margin-bottom: 16px; border-radius: 16px; }
+      .card-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .card-ic { width: 38px; height: 38px; border-radius: 10px; }
+      .card-ic svg { width: 20px; height: 20px; }
+      .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .stat-card { padding: 14px; gap: 10px; }
+      .stat-value { font-size: 1.5rem; }
+      .stat-label { white-space: normal; font-size: 0.68rem; line-height: 1.25; }
+      .role-item .pill { min-width: 0; width: 100%; text-align: left; }
+      .role-item-desc { flex-basis: 100%; }
+      .btn-row > .btn-admin,
+      .btn-row > button { flex: 1 1 100%; }
+      .search-input { max-width: none; }
+      .filters-row select,
+      .filters-row input { flex: 1 1 100%; width: 100%; }
+      .tm-field { grid-template-columns: 1fr; gap: 6px; }
+      .tm-line { width: 100%; }
+      .tm-seg { width: 100%; }
+      .tm-seg button { flex: 1 1 auto; padding: 0 10px; }
+      .tm-search { flex: 1 1 100%; min-width: 0; max-width: none; }
+      .tm-apply .btn-admin { flex: 1 1 auto; }
+      .am-legend { gap: 8px 12px; }
+      .modal-overlay { padding: 12px; }
+      .modal { width: 100%; padding: 20px; }
+      .modal-actions { flex-direction: column-reverse; }
+      .modal-actions .btn-admin { width: 100%; }
+      dialog.admin-dialog,
+      dialog.admin-dialog.wide,
+      dialog.admin-dialog.acc-dialog,
+      dialog.student-dialog,
+      dialog.question-dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+      .dialog-body { padding: 18px 16px; }
+      .dialog-actions { flex-direction: column-reverse; }
+      .dialog-actions .btn-admin { width: 100%; }
+      .acc-body { padding: 16px; }
+      .acc-head { padding: 16px; }
+      .acc-foot { padding: 12px 16px; }
+      .acc-foot .btn-admin { flex: 1 1 100%; }
+      .acc-grid,
+      .acc-grid--even { grid-template-columns: 1fr; }
+      .bulk-bar { left: 12px; right: 12px; transform: none; justify-content: space-between; flex-wrap: wrap; }
+      .bulk-bar .btn-admin { flex: 1 1 auto; }
+
+      /* Таблиці на вузьких екранах перетворюються на картки */
+      #studentsTable,
+      #adminAccTable,
+      #tmTable,
+      #activeSessionsTable:not(.aj) { display: block; width: 100%; border-collapse: separate; }
+      #studentsTable thead,
+      #adminAccTable thead,
+      #tmTable thead,
+      #activeSessionsTable:not(.aj) thead { display: none; }
+      #studentsTable tbody,
+      #adminAccTable tbody,
+      #tmTable tbody,
+      #activeSessionsTable:not(.aj) tbody { display: grid; gap: 10px; }
+      #studentsTable tbody tr,
+      #adminAccTable tbody tr,
+      #tmTable tbody tr,
+      #activeSessionsTable:not(.aj) tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: var(--shadow-sm);
+      }
+      #studentsTable tbody td,
+      #adminAccTable tbody td,
+      #tmTable tbody td,
+      #activeSessionsTable:not(.aj) tbody td {
+        display: block;
+        min-width: 0;
+        padding: 8px 12px;
+        border: 0;
+        border-bottom: 1px solid var(--border);
+        background: transparent;
+        overflow-wrap: anywhere;
+      }
+      #studentsTable tbody td:last-child,
+      #adminAccTable tbody td:last-child,
+      #tmTable tbody td:last-child,
+      #activeSessionsTable:not(.aj) tbody td:last-child { border-bottom: 0; }
+      #studentsTable tbody td::before,
+      #adminAccTable tbody td::before,
+      #tmTable tbody td::before,
+      #activeSessionsTable:not(.aj) tbody td::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 3px;
+        color: var(--text-muted);
+        font-size: 0.64rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      #studentsTable tbody td[data-label=""]::before,
+      #tmTable tbody td[data-label=""]::before,
+      #studentsTable tbody td.col-check::before,
+      #tmTable tbody td.tm-check::before { display: none; }
+      #studentsTable tbody td.col-check,
+      #tmTable tbody td.tm-check { grid-column: 1 / -1; padding: 8px 12px 0; border-bottom: 0; }
+      #studentsTable tbody td[data-label="ПІБ"],
+      #studentsTable tbody td[data-label="Дії"],
+      #adminAccTable tbody td[data-label="E-mail"],
+      #adminAccTable tbody td[data-label="Дії"],
+      #tmTable tbody td[data-label="Учень"],
+      #activeSessionsTable:not(.aj) tbody td[data-label="ПІБ"],
+      #activeSessionsTable:not(.aj) tbody td[data-label="Поточне питання"],
+      #activeSessionsTable:not(.aj) tbody td[data-label="Дія"] { grid-column: 1 / -1; }
+      #studentsTable tbody td[data-label="Дії"] .row-actions,
+      #adminAccTable tbody td[data-label="Дії"] .row-actions { display: flex; }
+      #studentsTable tbody td[data-label="Дії"] .row-actions button,
+      #adminAccTable tbody td[data-label="Дії"] .row-actions button { flex: 1 1 auto; justify-content: center; }
+      #activeSessionsTable:not(.aj) tbody tr:has(td[colspan]),
+      #studentsTable tbody tr:has(td[colspan]),
+      #adminAccTable tbody tr:has(td[colspan]),
+      #tmTable tbody tr:has(td[colspan]) { display: block; }
+      #activeSessionsTable:not(.aj) tbody td[colspan],
+      #studentsTable tbody td[colspan],
+      #adminAccTable tbody td[colspan],
+      #tmTable tbody td[colspan] { border-bottom: 0; }
+      #activeSessionsTable.aj { min-width: 760px; }
+    }
+
+    @media (max-width: 480px) {
+      .content { padding: 10px; }
+      .card { padding: 14px 12px; }
+      .stat-grid { grid-template-columns: 1fr; }
+      .period-switch .btn-admin { flex: 1 1 100%; }
+      .topbar .icon-btn { width: 36px; height: 36px; }
+      #studentsTable tbody tr,
+      #adminAccTable tbody tr,
+      #tmTable tbody tr,
+      #activeSessionsTable:not(.aj) tbody tr { grid-template-columns: 1fr; }
+      .tm-num input { width: 72px; }
+      .tm-presets button { flex: 1 1 auto; }
+      .bulk-bar { left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; gap: 6px; }
+      .bulk-bar .btn-admin { flex: 1 1 100%; }
+      .toast { left: 8px; right: 8px; bottom: 8px; max-width: none; }
+    }
   </style>
   <link rel="stylesheet" href="/css/test-builder.css?v=20261110-builder" />
 </head>
@@ -3406,7 +3575,7 @@
             <input type="text" id="studentsSearchInput" placeholder="Пошук: ПІБ, клас, логін" autocomplete="off" />
           </div>
           <div class="table-scroll">
-            <table>
+            <table id="studentsTable">
               <thead>
                 <tr>
                   <th class="col-check"><input type="checkbox" id="studentsSelectAll" aria-label="Вибрати всі" /></th>
@@ -3765,7 +3934,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-review1"></script>
+  <script defer src="/admin.js?v=20261112-admin2"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

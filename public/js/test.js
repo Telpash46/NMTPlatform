@@ -51,6 +51,22 @@ var studentId;
   }
   draftAnswers = {};
 
+  /* Заборона браузерного перекладу сторінки тесту та контекстного меню (ПКМ) */
+  (function lockTestPage() {
+    const root = document.documentElement;
+    root.setAttribute("translate", "no");
+    root.classList.add("notranslate");
+    if (document.body) document.body.classList.add("notranslate");
+    document.addEventListener(
+      "contextmenu",
+      (event) => {
+        event.preventDefault();
+        return false;
+      },
+      { capture: true }
+    );
+  })();
+
   const els = {
     sessionStarter: document.getElementById("sessionStarter"),
     testShell: document.getElementById("testShell"),

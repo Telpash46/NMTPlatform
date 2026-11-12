@@ -11,6 +11,37 @@ let examClosed = false;
 /** Тестування закрите, а адміністратор увімкнув «Розбір помилок»: замість банера — форма входу в розбір. */
 let reviewMode = false;
 
+/* --- Прелоадер першого завантаження та стани кнопок --- */
+const authLoader = document.getElementById("authLoader");
+const authBootStart = Date.now();
+let authBooted = false;
+
+/** Ховає прелоадер і плавно показує готову форму (не раніше ніж через 420 мс — без «блимання»). */
+function hideAuthLoader() {
+  if (authBooted) return;
+  authBooted = true;
+  const wait = Math.max(0, 420 - (Date.now() - authBootStart));
+  setTimeout(() => {
+    document.getElementById("studentView")?.classList.remove("gate-pending");
+    if (!authLoader) return;
+    authLoader.classList.add("done");
+    setTimeout(() => authLoader.remove(), 450);
+  }, wait);
+}
+
+// Запобіжник: навіть якщо запит статусу завис, форма не має лишитися під прелоадером назавжди.
+setTimeout(hideAuthLoader, 5000);
+
+/** Прелоадер на кнопці відправлення форми. */
+function setFormBusy(form, busy) {
+  if (!form) return;
+  const btn = form.querySelector('button[type="submit"]');
+  if (!btn) return;
+  btn.classList.toggle("is-loading", !!busy);
+  btn.disabled = !!busy;
+  form.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
 /* «Тестування закрито» показуємо ЗАМІСТЬ форми учня — лише коли сервер підтвердив, що воно справді закрите. */
 function setExamClosedBanner(closed, reviewOpen) {
   const wasReview = reviewMode;
@@ -35,7 +66,7 @@ async function refreshExamStatus() {
   } catch (_) {
     /* ігноруємо — форма лишається активною */
   } finally {
-    studentView?.classList.remove("gate-pending");
+    hideAuthLoader();
   }
 }
 
@@ -64,6 +95,7 @@ reviewForm?.addEventListener("submit", async (e) => {
   message.textContent = "";
   const username = document.getElementById("reviewUsername").value.trim();
   const password = document.getElementById("reviewPassword").value;
+  setFormBusy(reviewForm, true);
   try {
     const response = await fetch("/review/login", {
       method: "POST",
@@ -80,6 +112,8 @@ reviewForm?.addEventListener("submit", async (e) => {
   } catch (error) {
     console.error("Помилка входу в розбір:", error);
     message.textContent = "Не вдалося виконати вхід";
+  } finally {
+    setFormBusy(reviewForm, false);
   }
 });
 
@@ -91,6 +125,7 @@ adminLoginForm?.addEventListener("submit", async (e) => {
   message.textContent = "";
   const username = document.getElementById("adminUsername").value.trim();
   const password = document.getElementById("adminPassword").value;
+  setFormBusy(adminLoginForm, true);
   try {
     const response = await fetch("/login", {
       method: "POST",
@@ -116,6 +151,8 @@ adminLoginForm?.addEventListener("submit", async (e) => {
   } catch (error) {
     console.error("Помилка логіну:", error);
     message.textContent = "Не вдалося виконати вхід";
+  } finally {
+    setFormBusy(adminLoginForm, false);
   }
 });
 
@@ -189,7 +226,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // статус може змінитися, поки сторінка відкрита — перевіряємо періодично й при поверненні на вкладку
   setInterval(() => {
     if (!document.hidden) refreshExamStatus();
-  }, 20000);
+  }, 10000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refreshExamStatus();
   });
@@ -220,6 +257,7 @@ loginForm.addEventListener("submit", async (e) => {
     return;
   }
 
+  setFormBusy(loginForm, true);
   try {
     const response = await fetch("/login", {
       method: "POST",
@@ -248,6 +286,8 @@ loginForm.addEventListener("submit", async (e) => {
   } catch (error) {
     console.error("Помилка логіну:", error);
     message.textContent = "Не вдалося виконати вхід";
+  } finally {
+    setFormBusy(loginForm, false);
   }
 });
 /* ===== Номер комп'ютера (запам'ятовується в localStorage) =====
@@ -367,34 +407,40 @@ function loadPusherScript() {
   });
 }
 
+let pcRealtimeSeq = 0;
 async function startPcRealtime() {
+  // Захист від подвійного підключення: нова спроба скасовує попередню, що ще вантажиться.
+  const seq = ++pcRealtimeSeq;
   const number = getComputerNumber();
-  if (!number) return;
   try {
     if (pcPusher) {
       pcPusher.disconnect();
       pcPusher = null;
     }
     const cfg = await (await fetch("/realtime-config", { cache: "no-store" })).json();
-    if (!cfg || !cfg.enabled) return;
+    if (seq !== pcRealtimeSeq || !cfg || !cfg.enabled) return;
     await loadPusherScript();
+    if (seq !== pcRealtimeSeq) return;
     pcPusher = new window.Pusher(cfg.key, {
       cluster: cfg.cluster,
       forceTLS: true,
       authEndpoint: "/realtime/auth",
       auth: { params: { number, page: "login" } },
     });
-    // присутність: адмінка миттєво бачить, що комп'ютер на зв'язку
-    pcPusher.subscribe("presence-pc");
+    // присутність: адмінка миттєво бачить, що комп'ютер на зв'язку (лише якщо номер уже є)
+    if (number) pcPusher.subscribe("presence-pc");
     const ch = pcPusher.subscribe(cfg.channel);
     ch.bind("pc-block", (e) => {
       if (e && e.number === getComputerNumber()) showPcBlocked(!!e.blocked);
     });
     ch.bind("exam-gate", (e) => {
-      if (e && typeof e.testingOpen === "boolean") setExamClosedBanner(!e.testingOpen, !!e.reviewOpen);
+      if (e && typeof e.testingOpen === "boolean") setExamClosedBanner(!e.testingOpen, e.reviewOpen === true);
     });
     ch.bind("review-gate", (e) => {
-      if (e && typeof e.reviewOpen === "boolean") setExamClosedBanner(examClosed, e.reviewOpen);
+      if (!e || typeof e.reviewOpen !== "boolean") return;
+      // розбір доступний лише коли тестування закрите
+      if (e.reviewOpen) setExamClosedBanner(true, true);
+      else setExamClosedBanner(examClosed, false);
     });
     ch.bind("pc-reset", (e) => {
       if (e && e.number === getComputerNumber()) {
@@ -425,6 +471,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // номера ще немає — обов'язково запитуємо, але спершу з'ясовуємо, чи не відкрито розбір помилок
     refreshExamStatus().finally(() => {
       if (!reviewMode && !isAdminView() && !getComputerNumber()) openPcModal();
+      startPcRealtime();
     });
   } else {
     updatePcBadge();

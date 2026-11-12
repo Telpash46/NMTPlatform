@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Вхід | НМТ</title>
-  <link rel="stylesheet" href="/style.css?v=20261110-forms" />
+  <link rel="stylesheet" href="/style.css?v=20261112-auth2" />
   <style>
     .google-login { margin-top: 14px; }
     .google-login.hidden { display: none; }
@@ -14,6 +14,17 @@
   </style>
 </head>
 <body>
+  <!-- Прелоадер входу: показується, доки невідомо, яку форму показати (вхід / тестування закрито / розбір) -->
+  <div id="authLoader" class="auth-loader" role="status" aria-live="polite" aria-label="Завантаження">
+    <div class="auth-loader-card">
+      <div class="auth-loader-spinner" aria-hidden="true"></div>
+      <div class="auth-loader-title">
+        Завантаження<span class="auth-loader-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
+      <div class="auth-loader-hint">Перевіряємо доступ до тестування…</div>
+    </div>
+  </div>
+
   <div class="container">
     <div class="brand-header">
       <img src="/logo.png" alt="Логотип Харківського ліцею №46" class="brand-logo" />
@@ -197,6 +208,6 @@
   </div>
 
   <div id="pcBadge" class="pc-badge hidden" aria-label="Номер комп'ютера"></div>
-  <script src="/login.js?v=20261112-review1"></script>
+  <script src="/login.js?v=20261112-auth2"></script>
 </body>
 </html>
