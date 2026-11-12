@@ -2667,6 +2667,11 @@ var studentId;
           } catch (_) {}
         }
       });
+      // адмін закрив тестування — сесії учнів завершено, повертаємо на сторінку входу
+      channel.bind("exam-gate", (e) => {
+        if (!e || e.testingOpen !== false || isServiceTestAccount()) return;
+        handleSessionClosed("Тестування закрито адміністратором. Вашу сесію завершено, збережені відповіді зараховано.");
+      });
       // адмін призупинив або продовжив саме цю сесію
       channel.bind("session-pause", (e) => {
         if (!e || !sessionId || String(e.sessionId) !== String(sessionId)) return;

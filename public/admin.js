@@ -72,6 +72,7 @@ function applyPermissions() {
   document.querySelectorAll("[data-perm]").forEach((el) => {
     el.classList.toggle("perm-hidden", !hasPerm(...el.dataset.perm.split(/\s+/).filter(Boolean)));
   });
+  syncExamConfigAccess();
   const active = document.querySelector(".section-page.active");
   if (active && !canOpenSection(active.id.replace(/^section-/, ""))) showSection("overview");
 }
@@ -1730,7 +1731,21 @@ const examCodesSaveBtn = document.getElementById("examCodesSaveBtn");
 const examCodesStatus = document.getElementById("examCodesStatus");
 let examCodesDirty = false;
 
+/** Варіант і коди змінює лише роль із правом "exam.config"; решта бачить їх без можливості редагування. */
+function syncExamConfigAccess() {
+  const canEdit = hasPerm("exam.config");
+  ["stage1CodeInput", "stage2CodeInput"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.readOnly = !canEdit;
+  });
+  document.querySelectorAll("[data-exam-readonly-note]").forEach((el) => el.classList.toggle("hidden", canEdit));
+  document.querySelectorAll("#studentVariantBtns button").forEach((b) => {
+    if (!canEdit) b.disabled = !b.classList.contains("active");
+  });
+}
+
 function renderExamCodes(data) {
+  syncExamConfigAccess();
   // loadExamGate викликається повторно — не затираємо те, що адміністратор зараз набирає
   if (!stage1CodeInput || !stage2CodeInput || examCodesDirty) return;
   if (typeof data.stage1Code === "string") stage1CodeInput.value = data.stage1Code;
@@ -1808,6 +1823,7 @@ function renderStudentVariant(variant) {
     studentVariantBox.appendChild(btn);
   });
   if (studentVariantStatus) studentVariantStatus.textContent = `Зараз учні входять у ${currentLabel}.`;
+  syncExamConfigAccess();
 }
 
 async function loadStudentVariantOptions() {
@@ -1825,7 +1841,7 @@ window.refreshStudentVariantOptions = loadStudentVariantOptions;
 
 studentVariantBox?.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-student-variant]");
-  if (!btn || btn.disabled || btn.classList.contains("active")) return;
+  if (!btn || btn.disabled || btn.classList.contains("active") || !hasPerm("exam.config")) return;
   const variant = Number(btn.dataset.studentVariant);
   studentVariantBox.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
@@ -1846,7 +1862,26 @@ studentVariantBox?.addEventListener("click", async (e) => {
 
 loadStudentVariantOptions();
 
+const EXAM_OPEN_CONFIRM =
+  "Відкрити тестування?\n\n" +
+  "Наслідки:\n" +
+  "• учні зможуть увійти та розпочати тест;\n" +
+  "• на сторінці входу зникне повідомлення «Тестування закрито» — форма входу з'явиться сама.";
+
+function examCloseConfirmText() {
+  const n = Array.isArray(activeSessions) ? activeSessions.length : 0;
+  return (
+    "Закрити тестування?\n\n" +
+    "Наслідки:\n" +
+    `• усі активні сесії учнів буде завершено (зараз активних: ${n}) — продовжити тест вони не зможуть;\n` +
+    "• збережені відповіді зарахуються й потраплять у результати;\n" +
+    "• учнів одразу перекине на сторінку входу, увійти знову вони не зможуть, доки тестування не відкриють.\n\n" +
+    "Службових акаунтів (наприклад, test) це не стосується."
+  );
+}
+
 examOpenBtn?.addEventListener("click", async () => {
+  if (!window.confirm(EXAM_OPEN_CONFIRM)) return;
   examOpenBtn.disabled = true;
   try {
     const res = await fetch("/admin/exam-settings", {
@@ -1865,6 +1900,7 @@ examOpenBtn?.addEventListener("click", async () => {
 });
 
 examCloseBtn?.addEventListener("click", async () => {
+  if (!window.confirm(examCloseConfirmText())) return;
   examCloseBtn.disabled = true;
   try {
     const res = await fetch("/admin/exam-settings", {
@@ -1874,7 +1910,10 @@ examCloseBtn?.addEventListener("click", async () => {
     });
     const data = await res.json();
     if (!res.ok || data.success === false) throw new Error(data.message || "Помилка");
+    showToast(`Тестування закрито. Завершено сесій учнів: ${Number(data.finishedSessions) || 0}`, "success");
     await loadExamGate();
+    activeSessionsInFlight = false;
+    loadActiveSessions();
   } catch (e) {
     console.error(e);
     alert(e.message || "Не вдалося закрити тестування");

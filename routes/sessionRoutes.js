@@ -127,7 +127,7 @@ router.get("/admin/export/results.xlsx", can("results.view"), exportResultsXlsx)
 router.get("/admin/export/answers.xlsx", can("results.view"), exportAnswersXlsx);
 router.get("/admin/exam-settings", getExamSettings);
 router.post("/admin/exam-settings", can("exam"), postExamSettings);
-router.post("/admin/exam-codes", can("exam"), postExamCodes);
+router.post("/admin/exam-codes", can("exam.config"), postExamCodes);
 router.post("/admin/set-timer", can("sessions"), adminSetTimer);
 
 // «Створення тестів»: варіанти та питання, створені вручну в адмінці

@@ -2006,11 +2006,34 @@ exports.getExamSettings = async (req, res) => {
   }
 };
 
+/**
+ * Закриття тестування: усі активні сесії учнів завершуються (відповіді лишаються, результат рахується як завжди).
+ * Службові акаунти (test тощо) не зачіпаються. Повертає кількість завершених сесій.
+ */
+async function finishStudentSessionsOnClose() {
+  const { isServiceAccountUser } = require("../helpers/accountFlags");
+  const active = await Session.find({ status: "active", isFinished: { $ne: true } })
+    .select("userId")
+    .populate("userId", "login role")
+    .lean();
+  const ids = active.filter((s) => !isServiceAccountUser(s.userId)).map((s) => s._id);
+  if (!ids.length) return 0;
+  await Session.updateMany(
+    { _id: { $in: ids }, status: "active" },
+    { $set: { status: "finished", isFinished: true, finishedAt: new Date(), inBreak: false, pausedAt: null } }
+  );
+  return ids.length;
+}
+
 /** POST /admin/exam-settings — body: { open?: boolean, variant?: number } (змінюється лише передане) */
 exports.postExamSettings = async (req, res) => {
   try {
     const body = req.body || {};
     const hasVariant = body.variant !== undefined && body.variant !== null;
+    if (hasVariant && !adminAuth.hasPermission(req, "exam.config")) {
+      return res.status(403).json({ success: false, code: "forbidden", message: "Ваша роль не може змінювати варіант для учнів" });
+    }
+    let finishedSessions = 0;
     if (hasVariant) {
       // дозволені вбудовані 1 і 2 або варіант, створений у «Створення тестів»
       const n = Number(body.variant);
@@ -2035,8 +2058,11 @@ exports.postExamSettings = async (req, res) => {
     // запит лише з варіантом не повинен закривати тестування
     if (typeof body.open === "boolean" || !hasVariant) {
       const open = !!body.open;
+      const wasOpen = await getTestingOpen();
       await setTestingOpen(open);
-      // сторінка входу миттєво показує/ховає банер «Тестування закрито»
+      // тестування було відкрите й закривається — учнів «викидає»: їхні сесії завершуються
+      if (wasOpen && !open) finishedSessions = await finishStudentSessionsOnClose();
+      // сторінка входу миттєво показує/ховає банер «Тестування закрито», сторінка тесту — повертає на вхід
       require("../helpers/realtime").emitToStudents("exam-gate", { testingOpen: open });
     }
     if (hasVariant) await setStudentVariant(body.variant);
@@ -2044,6 +2070,7 @@ exports.postExamSettings = async (req, res) => {
       success: true,
       testingOpen: await getTestingOpen(),
       studentVariant: await getStudentVariant(),
+      finishedSessions,
     });
   } catch (err) {
     console.error("[postExamSettings]", err);

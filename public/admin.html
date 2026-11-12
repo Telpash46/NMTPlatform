@@ -3111,7 +3111,8 @@
               <h3 class="card-title">Доступ учнів до тестування</h3>
               <p class="card-desc">
                 Поки тестування <strong>закрито</strong>, учні не можуть увійти та розпочати сесію. Службові акаунти
-                (наприклад, test) та вхід адміністратора лишаються доступними.
+                (наприклад, test) та вхід адміністратора лишаються доступними. Якщо закрити вже відкрите тестування,
+                активні сесії учнів буде <strong>завершено</strong>, а самих учнів перекине на сторінку входу.
               </p>
             </div>
           </div>
@@ -3133,6 +3134,7 @@
               <button type="button" class="btn-admin secondary" data-student-variant="2" aria-pressed="false">Варіант 2</button>
             </div>
             <p id="studentVariantStatus" class="card-desc" role="status"></p>
+            <p class="card-desc hidden" data-exam-readonly-note>Лише перегляд: змінити варіант може адміністратор.</p>
           </div>
 
           <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-strong);">
@@ -3148,9 +3150,10 @@
               <label>Код 2-го етапу
                 <input type="text" id="stage2CodeInput" maxlength="20" autocomplete="off" spellcheck="false" required />
               </label>
-              <button type="submit" id="examCodesSaveBtn" class="btn-admin">Зберегти коди</button>
+              <button type="submit" id="examCodesSaveBtn" class="btn-admin" data-perm="exam.config">Зберегти коди</button>
             </form>
             <p id="examCodesStatus" class="card-desc" role="status"></p>
+            <p class="card-desc hidden" data-exam-readonly-note>Лише перегляд: змінити коди може адміністратор.</p>
           </div>
         </div>
       </section>
@@ -3742,7 +3745,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-pause1"></script>
+  <script defer src="/admin.js?v=20261112-gate1"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>
