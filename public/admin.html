@@ -111,6 +111,17 @@
       display: none !important;
     }
 
+    /* приховано, бо роль адміністратора не має доступу */
+    .perm-hidden {
+      display: none !important;
+    }
+
+    .role-list { display: flex; flex-direction: column; gap: 10px; }
+    .role-item { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .role-item .pill { flex: none; min-width: 190px; text-align: center; }
+    .role-item-desc { flex: 1 1 320px; color: var(--text-muted); font-size: 0.88rem; line-height: 1.5; }
+    .role-item.mine .role-item-desc strong { color: var(--text); }
+
     .theme-anim,
     .theme-anim *,
     .theme-anim *::before,
@@ -2940,10 +2951,10 @@
       <div class="period-switch" title="Навчальний рік та сесія: від цього залежать учні та результати">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <select id="periodSelect" aria-label="Навчальний рік і сесія"></select>
-        <button type="button" class="icon-btn" id="periodAddBtn" title="Швидко додати навчальний рік / сесію" aria-label="Додати період">+</button>
+        <button type="button" class="icon-btn" id="periodAddBtn" data-perm="periods" title="Швидко додати навчальний рік / сесію" aria-label="Додати період">+</button>
         <button type="button" class="icon-btn" id="refreshDataBtn" title="Оновити дані з бази (повз кеш)" aria-label="Оновити дані">&#8635;</button>
-        <button type="button" class="btn-admin secondary" id="periodManageBtn" title="Керувати навчальними роками та сесіями">Керування</button>
-        <button type="button" class="btn-admin secondary hidden" id="periodCurrentBtn">Зробити поточним</button>
+        <button type="button" class="btn-admin secondary" id="periodManageBtn" data-perm="periods" title="Керувати навчальними роками та сесіями">Керування</button>
+        <button type="button" class="btn-admin secondary hidden" id="periodCurrentBtn" data-perm="periods">Зробити поточним</button>
       </div>
       <div class="topbar-meta">
         <span class="topbar-pill"><span class="dot" data-exam-dot></span><span id="topbarExamStatus">Завантаження...</span></span>
@@ -3479,7 +3490,7 @@
             </div>
             <div>
               <h3 class="card-title" id="adminAccFormTitle">Новий адміністратор</h3>
-              <p class="card-desc">Адміністратор входить у панель за e-mail і паролем через форму входу для адміністраторів.</p>
+              <p class="card-desc">Адміністратор входить у панель за e-mail і паролем через форму входу для адміністраторів. Роль визначає, які розділи та дії йому доступні.</p>
             </div>
           </div>
           <form id="adminAccForm" autocomplete="off">
@@ -3487,6 +3498,7 @@
               <label>E-mail<input type="email" id="adminAccEmail" placeholder="name@example.com" maxlength="120" required autocomplete="off" /></label>
               <label><span id="adminAccPasswordLabel">Пароль (щонайменше 8 символів)</span><input type="password" id="adminAccPassword" minlength="8" autocomplete="new-password" /></label>
               <label>Ім'я (необов'язково)<input type="text" id="adminAccName" placeholder="Напр. Олена Петрівна" maxlength="80" autocomplete="off" /></label>
+              <label>Роль<select id="adminAccRole"></select></label>
             </div>
             <div class="btn-row">
               <button type="submit" class="btn-admin" id="adminAccSave">Додати адміністратора</button>
@@ -3503,24 +3515,37 @@
             </div>
             <div>
               <h3 class="card-title">Облікові записи адміністраторів</h3>
-              <p class="card-desc">Паролі не показуються. Щоб змінити пароль, натисніть «Змінити» і введіть новий.</p>
+              <p class="card-desc">Паролі не показуються. Щоб змінити пароль або роль, натисніть «Змінити».</p>
             </div>
           </div>
           <div id="adminAccListStatus" class="status-line">Завантаження...</div>
           <div class="table-scroll">
             <table id="adminAccTable">
               <thead>
-                <tr><th>E-mail</th><th>Ім'я</th><th>Створено</th><th>Дії</th></tr>
+                <tr><th>E-mail</th><th>Ім'я</th><th>Роль</th><th>Створено</th><th>Дії</th></tr>
               </thead>
               <tbody id="adminAccBody"></tbody>
             </table>
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-ic">
+              <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title">Ролі та доступ</h3>
+              <p class="card-desc">Що дозволяє кожна роль. Недоступні розділи в адміністратора приховані, а сервер відхиляє заборонені дії.</p>
+            </div>
+          </div>
+          <div class="role-list" id="adminRolesList"></div>
+        </div>
       </section>
 
       <!-- Інструменти -->
       <section id="section-tools" class="section-page">
-        <div class="card card-hover">
+        <div class="card card-hover" data-perm="periods">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -3553,7 +3578,7 @@
           <div id="splitStatus" class="status-line"></div>
         </div>
 
-        <div class="card card-hover">
+        <div class="card card-hover" data-perm="results.manage">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
@@ -3583,7 +3608,7 @@
           <div id="questionFixStatus" class="status-line"></div>
         </div>
 
-        <div class="card card-hover">
+        <div class="card card-hover" data-perm="sessions">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -3623,7 +3648,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261111-navfix"></script>
+  <script defer src="/admin.js?v=20261112-roles"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

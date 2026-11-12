@@ -4,6 +4,15 @@ const { getTestingOpen, getStudentVariant } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { normalizeVariantNumber } = require("../helpers/variants");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
+const adminAuth = require("../helpers/adminAuth");
+
+/** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
+async function staffSession(req, res, userId, role) {
+  if (!adminAuth.isStaffRole(role)) return {};
+  await adminAuth.setAuthCookie(req, res, userId);
+  const r = adminAuth.normalizeRole(role);
+  return adminAuth.staffForClient({ role: r, permissions: adminAuth.permissionsForRole(r) });
+}
 
 const FORCE_VARIANT_2_LOGINS = new Set(["test"]);
 
@@ -26,6 +35,7 @@ exports.login = async (req, res) => {
 
     // Службовий вхід в адмінку без прив'язки до БД користувачів.
     if (login === "admin" && passwordText === "12345678") {
+      const staff = await staffSession(req, res, adminAuth.BUILTIN_ADMIN_ID, "admin");
       return res.json({
         success: true,
         message: "Логін успішний",
@@ -36,8 +46,8 @@ exports.login = async (req, res) => {
           surname: "",
           class: "",
           electiveSubject: "",
-          role: "admin",
           variant,
+          ...staff,
         },
       });
     }
@@ -80,6 +90,7 @@ exports.login = async (req, res) => {
         }
       }
 
+      const staff = await staffSession(req, res, user._id.toString(), roleRaw);
       res.json({
         success: true,
         message: "Логін успішний",
@@ -92,6 +103,7 @@ exports.login = async (req, res) => {
           electiveSubject: user.electiveSubject || "",
           role: roleRaw,
           variant,
+          ...staff,
         },
       });
     } else {
@@ -161,12 +173,13 @@ exports.loginWithGoogle = async (req, res) => {
     }
     const email = String(info.email).trim().toLowerCase();
     const user = await User.findOne({ login: email, isActive: { $ne: false } }).lean();
-    if (!user || !isServiceAccountUser({ login: email, role: user.role })) {
+    if (!user || !adminAuth.isStaffRole(user.role)) {
       return res.status(403).json({
         success: false,
         message: `Акаунт ${email} не має доступу до адмін-панелі`,
       });
     }
+    const staff = await staffSession(req, res, user._id.toString(), user.role);
     res.json({
       success: true,
       message: "Логін успішний",
@@ -179,10 +192,29 @@ exports.loginWithGoogle = async (req, res) => {
         electiveSubject: "",
         role: user.role,
         variant: await getStudentVariant(),
+        ...staff,
       },
     });
   } catch (err) {
     console.error("[loginWithGoogle]", err);
     res.status(500).json({ success: false, message: "Помилка сервера" });
   }
+};
+
+/** GET /auth/me — поточний адміністратор, його права та довідник ролей (за cookie сесії). */
+exports.me = (req, res) => {
+  const s = req.staff;
+  res.set("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    user: { id: s.id, username: s.login, name: s.name, ...adminAuth.staffForClient(s) },
+    roles: adminAuth.rolesCatalog(),
+    permissionLabels: adminAuth.PERMISSIONS,
+  });
+};
+
+/** POST /logout — завершує сесію адмінки. */
+exports.logout = (req, res) => {
+  adminAuth.clearAuthCookie(req, res);
+  res.json({ success: true });
 };

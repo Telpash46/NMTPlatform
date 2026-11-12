@@ -107,6 +107,7 @@ async function getApp() {
       Promise.resolve()
         .then(() => seedUsersFromJson())
         .then(() => seedSubjectsFromStructure())
+        .then(() => require("./helpers/adminAuth").ensureSuperAdmin())
         .catch((e) => console.error("[seed] failed:", e.message || e));
       return createApp();
     })();

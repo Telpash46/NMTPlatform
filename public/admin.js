@@ -1,3 +1,101 @@
+// ===== Роль і права поточного адміністратора =====
+// Права перевіряє сервер (cookie сесії); тут вони лише ховають недоступні розділи та зайві запити.
+const adminIdentity = { user: null, roles: [] };
+try {
+  const stored = JSON.parse(localStorage.getItem("adminUser") || "null");
+  if (stored && typeof stored === "object") adminIdentity.user = stored;
+} catch (_) {}
+
+/** Доки права невідомі (старий вхід без них) — нічого не ховаємо: сервер усе одно вирішить сам. */
+function hasPerm(...perms) {
+  const have = adminIdentity.user && adminIdentity.user.permissions;
+  if (!Array.isArray(have)) return true;
+  return perms.some((p) => have.includes(p));
+}
+
+const SECTION_PERMS = {
+  "exam-gate": ["exam"],
+  "test-builder": ["tests"],
+  sessions: ["sessions"],
+  import: ["students"],
+  students: ["students"],
+  results: ["results.view"],
+  computers: ["computers"],
+  admins: ["admins"],
+  tools: ["periods", "results.manage", "sessions"],
+};
+
+function canOpenSection(name) {
+  const perms = SECTION_PERMS[name];
+  return !perms || hasPerm(...perms);
+}
+
+let adminLoginRedirecting = false;
+function goToAdminLogin() {
+  if (adminLoginRedirecting) return;
+  adminLoginRedirecting = true;
+  try {
+    localStorage.removeItem("adminUser");
+  } catch (_) {}
+  window.location.href = "/";
+}
+
+// Усі запити до /admin/*: 401 — сесія завершилась, повертаємо на вхід; заборонений роллю GET
+// запам'ятовуємо, щоб фонові оновлення не смикали сервер даремно.
+const nativeFetch = window.fetch.bind(window);
+const deniedAdminGets = new Set();
+window.fetch = async function (input, init) {
+  let path = "";
+  try {
+    const u = new URL(typeof input === "string" ? input : input.url, window.location.href);
+    if (u.origin === window.location.origin) path = u.pathname;
+  } catch (_) {}
+  if (!path.startsWith("/admin/")) return nativeFetch(input, init);
+  const isGet = String((init && init.method) || "GET").toUpperCase() === "GET";
+  if (isGet && deniedAdminGets.has(path)) {
+    return new Response(JSON.stringify({ success: false, code: "forbidden", message: "Ваша роль не має доступу до цієї дії" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  const res = await nativeFetch(input, init);
+  if (res.status === 401) goToAdminLogin();
+  else if (res.status === 403 && isGet) deniedAdminGets.add(path);
+  return res;
+};
+
+function applyPermissions() {
+  document.querySelectorAll(".sidebar-nav-btn").forEach((b) => {
+    b.classList.toggle("perm-hidden", !canOpenSection(b.dataset.section));
+  });
+  document.querySelectorAll("[data-perm]").forEach((el) => {
+    el.classList.toggle("perm-hidden", !hasPerm(...el.dataset.perm.split(/\s+/).filter(Boolean)));
+  });
+  const active = document.querySelector(".section-page.active");
+  if (active && !canOpenSection(active.id.replace(/^section-/, ""))) showSection("overview");
+}
+
+/** Актуальні роль і права з сервера (роль могли змінити після входу). */
+async function refreshAdminIdentity() {
+  try {
+    const res = await nativeFetch("/auth/me", { cache: "no-store" });
+    if (res.status === 401) return goToAdminLogin();
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.user) return;
+    adminIdentity.user = { ...(adminIdentity.user || {}), ...data.user };
+    adminIdentity.roles = Array.isArray(data.roles) ? data.roles : [];
+    try {
+      localStorage.setItem("adminUser", JSON.stringify(adminIdentity.user));
+    } catch (_) {}
+    deniedAdminGets.clear();
+    applyPermissions();
+    renderAdminRoleControls();
+    renderAdminAccounts();
+  } catch (e) {
+    console.error("Роль адміністратора:", e);
+  }
+}
+
 const statusText = document.getElementById("statusText");
 const resultsBody = document.getElementById("resultsBody");
 const importFile = document.getElementById("importFile");
@@ -4373,12 +4471,60 @@ let adminAccEditId = "";
 let adminAccLoading = false;
 
 function currentAdminId() {
-  try {
-    const u = JSON.parse(localStorage.getItem("adminUser") || "null");
-    return u && u.id ? String(u.id) : "";
-  } catch (_) {
-    return "";
+  const u = adminIdentity.user;
+  return u && u.id ? String(u.id) : "";
+}
+
+function adminRoleLabel(roleId) {
+  const r = adminIdentity.roles.find((x) => x.id === roleId);
+  return r ? r.label : roleId;
+}
+
+/** Ролі, які поточний адміністратор може призначати. */
+function assignableAdminRoles() {
+  const allowed = (adminIdentity.user && adminIdentity.user.assignableRoles) || [];
+  return adminIdentity.roles.filter((r) => allowed.includes(r.id));
+}
+
+/** Список ролей у формі та довідник «Ролі та доступ» (після /auth/me). */
+function renderAdminRoleControls() {
+  const select = document.getElementById("adminAccRole");
+  if (select) {
+    const keep = select.dataset.pending || select.value || "admin";
+    select.innerHTML = assignableAdminRoles()
+      .map((r) => `<option value="${r.id}">${escapeCell(r.label)}</option>`)
+      .join("");
+    setAdminRoleSelect(keep);
   }
+  const list = document.getElementById("adminRolesList");
+  if (list) {
+    const myRole = adminIdentity.user && adminIdentity.user.role;
+    list.innerHTML = adminIdentity.roles
+      .map(
+        (r) => `<div class="role-item${r.id === myRole ? " mine" : ""}">
+          <span class="pill ${r.id === "superadmin" ? "pill-mid" : "pill-none"}">${escapeCell(r.label)}</span>
+          <span class="role-item-desc">${escapeCell(r.description)}${r.id === myRole ? " <strong>Це ваша роль.</strong>" : ""}</span>
+        </div>`
+      )
+      .join("");
+  }
+}
+
+/** Виставляє роль у формі; якщо таку роль призначати не можна — показує її, але без вибору. */
+function setAdminRoleSelect(roleId, locked) {
+  const select = document.getElementById("adminAccRole");
+  if (!select) return;
+  select.dataset.pending = roleId;
+  select.querySelectorAll("option[data-extra]").forEach((o) => o.remove());
+  if (roleId && ![...select.options].some((o) => o.value === roleId)) {
+    const o = document.createElement("option");
+    o.value = roleId;
+    o.textContent = adminRoleLabel(roleId);
+    o.dataset.extra = "1";
+    select.appendChild(o);
+  }
+  select.value = roleId;
+  if (locked !== undefined) select.disabled = !!locked;
 }
 
 function renderAdminAccounts() {
@@ -4387,18 +4533,21 @@ function renderAdminAccounts() {
   if (!body) return;
   const me = currentAdminId();
   if (!adminAccounts.length) {
-    body.innerHTML = `<tr><td colspan="4" style="text-align:center; padding: 20px;">Адміністраторів ще не додано</td></tr>`;
+    body.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px;">Адміністраторів ще не додано</td></tr>`;
   } else {
     body.innerHTML = adminAccounts
       .map((a) => {
         const isMe = me && me === a.id;
+        const locked = a.canManage === false;
+        const lockedAttr = locked ? 'disabled title="Змінювати може лише суперадміністратор"' : "";
         return `<tr data-admin-id="${escapeCell(a.id)}">
           <td><strong>${escapeCell(a.email)}</strong>${isMe ? `<span class="pill pill-good acc-you">це ви</span>` : ""}</td>
           <td>${escapeCell(a.name || "—")}</td>
+          <td><span class="pill ${a.role === "superadmin" ? "pill-mid" : "pill-none"}">${escapeCell(a.roleLabel || adminRoleLabel(a.role))}</span></td>
           <td>${escapeCell(formatDate(a.createdAt))}</td>
           <td><div class="row-actions">
-            <button type="button" class="details-btn" data-admin-act="edit">Змінити</button>
-            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : ""}>Видалити</button>
+            <button type="button" class="details-btn" data-admin-act="edit" ${lockedAttr}>Змінити</button>
+            <button type="button" class="delete-btn" data-admin-act="delete" ${isMe ? 'disabled title="Не можна видалити акаунт, під яким ви увійшли"' : lockedAttr}>Видалити</button>
           </div></td>
         </tr>`;
       })
@@ -4429,6 +4578,8 @@ function setAdminAccForm(account) {
   adminAccEditId = account ? account.id : "";
   document.getElementById("adminAccEmail").value = account ? account.email : "";
   document.getElementById("adminAccName").value = account ? account.name || "" : "";
+  // власну роль змінити не можна — поле лишається для довідки
+  setAdminRoleSelect(account ? account.role : "admin", !!account && account.id === currentAdminId());
   const pw = document.getElementById("adminAccPassword");
   pw.value = "";
   pw.required = !account;
@@ -4451,6 +4602,7 @@ document.getElementById("adminAccForm")?.addEventListener("submit", async (e) =>
     email: document.getElementById("adminAccEmail").value.trim(),
     password: document.getElementById("adminAccPassword").value,
     name: document.getElementById("adminAccName").value.trim(),
+    role: document.getElementById("adminAccRole")?.value || "",
   };
   const editing = adminAccEditId;
   try {
@@ -4534,6 +4686,7 @@ function sectionFromHash() {
 }
 
 function showSection(sectionName) {
+  if (!canOpenSection(sectionName)) sectionName = "overview";
   document.querySelectorAll(".section-page").forEach((s) => {
     s.classList.toggle("active", s.id === "section-" + sectionName);
   });
@@ -4556,6 +4709,10 @@ function showSection(sectionName) {
 
 function navigateToSection(sectionName) {
   if (!document.getElementById("section-" + sectionName)) return;
+  if (!canOpenSection(sectionName)) {
+    showToast("Ваша роль не має доступу до цього розділу", "error");
+    return;
+  }
   showSection(sectionName);
   const target = "#" + sectionName;
   if (location.hash !== target) {
@@ -4650,7 +4807,7 @@ function initSidebar() {
   const login = String(user.username || user.login || "").trim();
   const fullName = `${user.surname || ""} ${user.name || ""}`.trim() || login || "Адміністратор";
   const role = String(user.role || "").trim().toLowerCase();
-  const roleLabel = role === "admin" ? "адміністратор" : role;
+  const roleLabel = user.roleLabel || (role === "admin" ? "адміністратор" : role);
   const sub = [login && login !== fullName ? login : "", roleLabel].filter(Boolean).join(" · ");
   // будь-який з елементів може бути прибраний з розмітки — блок не має ламати решту сторінки
   const avatar = document.getElementById("sidebarAccountAvatar");
@@ -4688,7 +4845,10 @@ if (logoutModal) {
     if (e.target === logoutModal) closeLogoutModal();
   });
 }
-logoutConfirmBtn?.addEventListener("click", () => {
+logoutConfirmBtn?.addEventListener("click", async () => {
+  try {
+    await nativeFetch("/logout", { method: "POST" }); // завершує серверну сесію адмінки
+  } catch (_) {}
   try {
     localStorage.removeItem("user");
     localStorage.removeItem("adminUser");
@@ -4755,5 +4915,11 @@ document.getElementById("themeToggleBtn")?.addEventListener("click", toggleAdmin
 
 applyAdminTheme(getInitialTheme());
 initSidebar();
+applyPermissions();
 showSection(sectionFromHash());
+refreshAdminIdentity();
+// роль могли змінити, поки вкладка була у фоні
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshAdminIdentity();
+});
 
