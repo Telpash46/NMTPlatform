@@ -17,12 +17,13 @@ const SECTION_PERMS = {
   "exam-gate": ["exam"],
   "test-builder": ["tests"],
   sessions: ["sessions.view"],
+  timer: ["sessions"],
   import: ["students"],
   students: ["students"],
   results: ["results.view"],
   computers: ["computers"],
   admins: ["admins"],
-  tools: ["periods", "results.manage", "sessions"],
+  tools: ["periods", "results.manage"],
 };
 
 function canOpenSection(name) {
@@ -4672,6 +4673,7 @@ const SECTION_TITLES = {
   "exam-gate": "Доступ учнів",
   "test-builder": "Створення тестів",
   sessions: "Активні сесії",
+  timer: "Таймер",
   import: "Імпорт учнів",
   students: "Учні та акаунти",
   results: "Результати тестування",

@@ -2881,6 +2881,13 @@
         <span class="nav-label">Активні сесії</span>
       </button>
 
+      <button type="button" class="sidebar-nav-btn" data-section="timer" title="Таймер">
+        <span class="nav-ic">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </span>
+        <span class="nav-label">Таймер</span>
+      </button>
+
       <button type="button" class="sidebar-nav-btn" data-section="import" title="Імпорт учнів">
         <span class="nav-ic">
           <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -3543,6 +3550,29 @@
         </div>
       </section>
 
+      <!-- Таймер -->
+      <section id="section-timer" class="section-page">
+        <div class="card card-hover">
+          <div class="card-head">
+            <div class="card-ic">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div>
+              <h3 class="card-title">Масове керування таймером</h3>
+              <p class="card-desc">Встановити однаковий залишок часу для активних сесій: усіх одразу або лише на комп'ютерах обраної групи (групи налаштовуються у розділі «Комп'ютери»).</p>
+            </div>
+          </div>
+          <div class="timer-row">
+            <select id="setTimerGroup" aria-label="Група комп'ютерів">
+              <option value="">Усі групи</option>
+            </select>
+            <input type="number" id="setTimerSeconds" min="0" placeholder="Секунд" />
+            <button type="button" id="setTimerBtn" class="btn-admin success">Встановити час</button>
+            <span id="setTimerStatus" class="hint" style="margin: 0;"></span>
+          </div>
+        </div>
+      </section>
+
       <!-- Інструменти -->
       <section id="section-tools" class="section-page">
         <div class="card card-hover" data-perm="periods">
@@ -3607,26 +3637,6 @@
           </div>
           <div id="questionFixStatus" class="status-line"></div>
         </div>
-
-        <div class="card card-hover" data-perm="sessions">
-          <div class="card-head">
-            <div class="card-ic">
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </div>
-            <div>
-              <h3 class="card-title">Масове керування таймером</h3>
-              <p class="card-desc">Встановити однаковий залишок часу для активних сесій: усіх одразу або лише на комп'ютерах обраної групи (групи налаштовуються у розділі «Комп'ютери»).</p>
-            </div>
-          </div>
-          <div class="timer-row">
-            <select id="setTimerGroup" aria-label="Група комп'ютерів">
-              <option value="">Усі групи</option>
-            </select>
-            <input type="number" id="setTimerSeconds" min="0" placeholder="Секунд" />
-            <button type="button" id="setTimerBtn" class="btn-admin success">Встановити час</button>
-            <span id="setTimerStatus" class="hint" style="margin: 0;"></span>
-          </div>
-        </div>
       </section>
     </main>
   </div>
@@ -3648,7 +3658,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-roles4"></script>
+  <script defer src="/admin.js?v=20261112-roles5"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

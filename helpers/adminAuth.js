@@ -37,6 +37,11 @@ const ROLES = {
     description: "Усі розділи панелі, зокрема керування адміністраторами та їхніми ролями.",
     permissions: ALL_PERMISSIONS,
   },
+  instructor: {
+    label: "Інструктор",
+    description: "Доступ учнів до тестування, активні сесії (перегляд, завершення, таймер), комп'ютери та групи.",
+    permissions: ["exam", "sessions.view", "sessions", "computers"],
+  },
   teacher: {
     label: "Учитель",
     description: "Перегляд активних сесій і створення тестів.",
