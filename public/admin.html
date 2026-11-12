@@ -1406,17 +1406,42 @@
       box-shadow: var(--focus-ring);
     }
 
-    .timer-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 8px;
-      flex-wrap: wrap;
+    /* ===== Вкладка «Таймер» ===== */
+    .tm-form { display: grid; gap: 14px; margin-top: 6px; }
+    .tm-field { display: grid; grid-template-columns: 70px 1fr; gap: 12px; align-items: center; }
+    .tm-label { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .tm-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .tm-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface-3); justify-self: start; }
+    .tm-seg button {
+      height: 36px; padding: 0 16px; border: none; border-radius: 9px; background: transparent; color: var(--text-muted);
+      font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; white-space: nowrap;
     }
-
-    #setTimerSeconds {
-      width: 130px;
+    .tm-seg button:hover { color: var(--text); }
+    .tm-seg button.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); }
+    .tm-num { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; color: var(--text-muted); }
+    .tm-num input { width: 84px; height: 38px; padding: 0 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .tm-presets { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    .tm-presets button {
+      height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface);
+      color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
     }
+    .tm-presets button:hover { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
+    #tmBlock, .tm-search {
+      height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem;
+    }
+    .tm-search { flex: 1 1 220px; min-width: 180px; max-width: 360px; }
+    .tm-apply { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 18px 0 4px; }
+    #tmTable td, #tmTable th { vertical-align: middle; }
+    #tmTable .tm-check { width: 44px; text-align: center; }
+    #tmTable tbody tr[data-tm-sid] { cursor: pointer; }
+    #tmTable tbody tr.tm-picked td { background: var(--primary-soft); }
+    .tm-sub { font-size: 0.76rem; color: var(--text-muted); }
+    .tm-time-val { font-weight: 800; font-variant-numeric: tabular-nums; }
+    .tm-time-val.low { color: #c62828; }
+    .dark .tm-time-val.low { color: #ff9a9a; }
+    .tm-muted { color: var(--text-muted); }
+    @media (max-width: 640px) { .tm-field { grid-template-columns: 1fr; gap: 6px; } }
 
     /* ===== Import ===== */
     .import-preview {
@@ -3552,23 +3577,82 @@
 
       <!-- Таймер -->
       <section id="section-timer" class="section-page">
-        <div class="card card-hover">
+        <div class="card">
           <div class="card-head">
             <div class="card-ic">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </div>
             <div>
-              <h3 class="card-title">Масове керування таймером</h3>
-              <p class="card-desc">Встановити однаковий залишок часу для активних сесій: усіх одразу або лише на комп'ютерах обраної групи (групи налаштовуються у розділі «Комп'ютери»).</p>
+              <h3 class="card-title">Керування таймером</h3>
+              <p class="card-desc">Додайте, заберіть або встановіть час поточного етапу: усім активним сесіям, групі комп'ютерів, одному етапу чи окремим учням. Позначте учнів у таблиці — зміна торкнеться лише їх; якщо нікого не позначено — усіх показаних.</p>
             </div>
           </div>
-          <div class="timer-row">
-            <select id="setTimerGroup" aria-label="Група комп'ютерів">
-              <option value="">Усі групи</option>
-            </select>
-            <input type="number" id="setTimerSeconds" min="0" placeholder="Секунд" />
-            <button type="button" id="setTimerBtn" class="btn-admin success">Встановити час</button>
-            <span id="setTimerStatus" class="hint" style="margin: 0;"></span>
+
+          <div class="tm-form">
+            <div class="tm-field">
+              <span class="tm-label">Дія</span>
+              <div class="tm-seg" id="tmMode" role="group" aria-label="Дія з часом">
+                <button type="button" data-mode="add" class="active">+ Додати час</button>
+                <button type="button" data-mode="sub">− Забрати час</button>
+                <button type="button" data-mode="set">Встановити залишок</button>
+              </div>
+            </div>
+
+            <div class="tm-field">
+              <span class="tm-label">Час</span>
+              <div class="tm-line">
+                <label class="tm-num"><input type="number" id="tmMinutes" min="0" max="720" value="5" aria-label="Хвилини" /><span>хв</span></label>
+                <label class="tm-num"><input type="number" id="tmSeconds" min="0" max="59" value="0" aria-label="Секунди" /><span>с</span></label>
+                <div class="tm-presets" id="tmPresets" aria-label="Швидкий вибір часу">
+                  <button type="button" data-min="1">1 хв</button>
+                  <button type="button" data-min="5">5 хв</button>
+                  <button type="button" data-min="10">10 хв</button>
+                  <button type="button" data-min="15">15 хв</button>
+                  <button type="button" data-min="30">30 хв</button>
+                  <button type="button" data-min="60">1 год</button>
+                  <button type="button" data-min="120">2 год</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="tm-field">
+              <span class="tm-label">Кому</span>
+              <div class="tm-line">
+                <select id="setTimerGroup" aria-label="Група комп'ютерів">
+                  <option value="">Усі групи</option>
+                </select>
+                <select id="tmBlock" aria-label="Етап">
+                  <option value="">Усі етапи</option>
+                  <option value="1">Лише 1-й етап</option>
+                  <option value="2">Лише 2-й етап</option>
+                </select>
+                <input type="text" id="tmSearch" class="tm-search" placeholder="Пошук: ПІБ, логін, клас, № ПК" autocomplete="off" />
+              </div>
+            </div>
+          </div>
+
+          <div class="tm-apply">
+            <button type="button" id="tmApplyBtn" class="btn-admin success">Застосувати</button>
+            <span id="tmSummary" class="hint" style="margin: 0;"></span>
+            <button type="button" id="tmClearBtn" class="btn-admin secondary small hidden">Зняти позначки</button>
+          </div>
+          <div id="tmStatus" class="status-line"></div>
+
+          <div class="table-scroll">
+            <table id="tmTable">
+              <thead>
+                <tr>
+                  <th class="tm-check"><input type="checkbox" id="tmCheckAll" aria-label="Вибрати всіх показаних" /></th>
+                  <th>Учень</th>
+                  <th>Клас</th>
+                  <th>ПК</th>
+                  <th>Етап</th>
+                  <th>Залишилось</th>
+                  <th>Після зміни</th>
+                </tr>
+              </thead>
+              <tbody id="tmBody"></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -3658,7 +3742,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-roles5"></script>
+  <script defer src="/admin.js?v=20261112-timer1"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>

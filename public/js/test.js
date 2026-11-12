@@ -2631,6 +2631,17 @@ var studentId;
       channel.bind("timer-set-ids", (e) => {
         if (e && Array.isArray(e.sessionIds) && sessionId && e.sessionIds.includes(String(sessionId))) applyAdminTimer(e);
       });
+      // адмін додав або забрав час у переліку сесій — зсуваємо власний залишок
+      channel.bind("timer-shift", (e) => {
+        if (timerMode !== "student" || timerPhase === "break") return;
+        if (!e || !Array.isArray(e.sessionIds) || !sessionId || !e.sessionIds.includes(String(sessionId))) return;
+        const delta = Number(e.delta);
+        if (!Number.isFinite(delta) || !delta) return;
+        timeLeftSeconds = Math.max(0, Math.max(0, timeLeftSeconds) + Math.round(delta));
+        if (e.updatedAt) lastTimerUpdatedAt = String(e.updatedAt);
+        showToast("Час на виконання тесту було змінено адміністратором.");
+        tickTimer();
+      });
       // адмін достроково завершив саме цю сесію
       // команди адміна для цього комп'ютера
       channel.bind("pc-block", (e) => {

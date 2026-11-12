@@ -4287,44 +4287,285 @@ if (activeSessionsBody) {
 // Start auto-refresh by default
 startAutoRefresh();
 
-// === Массовое управление таймером ===
-const setTimerBtn = document.getElementById("setTimerBtn");
-const setTimerSeconds = document.getElementById("setTimerSeconds");
-const setTimerStatus = document.getElementById("setTimerStatus");
+// ===== Вкладка «Таймер»: додати / забрати / встановити час усім, групі, етапу або вибраним учням =====
+const tmBody = document.getElementById("tmBody");
+const tmSelected = new Set();
+let tmMode = "add"; // add | sub | set
+let tmRowsKey = "";
+let tmSeenServerNow = 0;
+let tmClockSkewMs = 0; // годинник сервера мінус годинник цього комп'ютера
 
-if (setTimerBtn && setTimerSeconds) {
-  setTimerBtn.addEventListener("click", async () => {
-    const seconds = Number(setTimerSeconds.value);
-    if (setTimerSeconds.value.trim() === "" || !Number.isFinite(seconds) || seconds < 0) {
-      setTimerStatus.textContent = "Вкажіть кількість секунд.";
-      return;
+function tmFormat(totalSeconds) {
+  const t = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function tmDurationText(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return [m ? `${m} хв` : "", s || !m ? `${s} с` : ""].filter(Boolean).join(" ");
+}
+
+/** Залишок часу етапу в секундах; null — відлік зараз не йде (перерва або етап не розпочато). */
+function tmLeft(session) {
+  if (!session || session.inBreak || !session.blockEndsAt) return null;
+  const end = new Date(session.blockEndsAt).getTime();
+  if (Number.isNaN(end)) return null;
+  return Math.max(0, Math.floor((end - (Date.now() + tmClockSkewMs)) / 1000));
+}
+
+function tmInputSeconds() {
+  const m = Math.max(0, Math.floor(Number(document.getElementById("tmMinutes")?.value) || 0));
+  const s = Math.max(0, Math.floor(Number(document.getElementById("tmSeconds")?.value) || 0));
+  return m * 60 + s;
+}
+
+/** Залишок після застосування дії (для попереднього перегляду). */
+function tmAfter(session) {
+  const value = tmInputSeconds();
+  if (tmMode === "set") return value;
+  const left = tmLeft(session);
+  if (left == null) return null;
+  return tmMode === "add" ? left + value : Math.max(0, left - value);
+}
+
+function tmFilters() {
+  return {
+    groupId: String(document.getElementById("setTimerGroup")?.value || ""),
+    block: Number(document.getElementById("tmBlock")?.value) || 0,
+    q: String(document.getElementById("tmSearch")?.value || "").trim().toLowerCase(),
+  };
+}
+
+function tmShownSessions() {
+  const f = tmFilters();
+  let numbers = null;
+  if (f.groupId && typeof pcList !== "undefined" && Array.isArray(pcList)) {
+    numbers = new Set(pcList.filter((c) => c.groupId === f.groupId).map((c) => String(c.number)));
+  }
+  return (Array.isArray(activeSessions) ? activeSessions : []).filter((s) => {
+    if (numbers && !numbers.has(String(s.computerNumber || ""))) return false;
+    if (f.block && Number(s.currentBlock) !== f.block) return false;
+    if (f.q) {
+      const hay = `${s.fullName || ""} ${s.login || ""} ${s.className || ""} ${s.computerNumber || ""}`.toLowerCase();
+      if (!hay.includes(f.q)) return false;
     }
-    const groupSel = document.getElementById("setTimerGroup");
-    const groupId = groupSel ? groupSel.value : "";
-    const target = groupId ? `групи «${groupSel.options[groupSel.selectedIndex].text}»` : "УСІХ активних сесій";
-    if (!window.confirm(`Встановити ${seconds} с залишку часу для ${target}?`)) return;
-    setTimerStatus.textContent = "Виконується...";
-    setTimerBtn.disabled = true;
-    try {
-      const resp = await fetch("/admin/set-timer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seconds, groupId })
-      });
-      const data = await resp.json();
-      if (data.success) {
-        setTimerStatus.textContent = `Оновлено для ${data.updated} сесій`;
-        setTimerSeconds.value = "";
-        loadActiveSessions();
-      } else {
-        setTimerStatus.textContent = data.message || "Помилка";
-      }
-    } catch (err) {
-      setTimerStatus.textContent = "Помилка з'єднання";
-    }
-    setTimerBtn.disabled = false;
+    return true;
   });
 }
+
+/** Кого зачепить дія: позначені серед показаних, а якщо нічого не позначено — усі показані. */
+function tmTargets() {
+  const shown = tmShownSessions();
+  const picked = shown.filter((s) => tmSelected.has(String(s.sessionId)));
+  return { shown, picked, list: picked.length ? picked : shown };
+}
+
+function tmSyncClock() {
+  let newest = 0;
+  (Array.isArray(activeSessions) ? activeSessions : []).forEach((s) => {
+    if (Number(s.serverNow) > newest) newest = Number(s.serverNow);
+  });
+  if (newest > tmSeenServerNow) {
+    tmSeenServerNow = newest;
+    tmClockSkewMs = newest - Date.now();
+  }
+}
+
+function tmLeftCell(session) {
+  if (session.inBreak) return `<span class="tm-muted">перерва</span>`;
+  const left = tmLeft(session);
+  if (left == null) return `<span class="tm-muted">—</span>`;
+  return `<span class="tm-time-val${left <= 300 ? " low" : ""}">${tmFormat(left)}</span>`;
+}
+
+function tmAfterCell(session) {
+  const after = tmAfter(session);
+  if (after == null) return `<span class="tm-muted">без змін</span>`;
+  return `<span class="tm-time-val">${tmFormat(after)}</span>`;
+}
+
+function renderTimerTab() {
+  if (!tmBody) return;
+  if (!document.getElementById("section-timer")?.classList.contains("active")) return;
+  tmSyncClock();
+  const { shown, picked, list } = tmTargets();
+  const alive = new Set((Array.isArray(activeSessions) ? activeSessions : []).map((s) => String(s.sessionId)));
+  [...tmSelected].forEach((id) => {
+    if (!alive.has(id)) tmSelected.delete(id);
+  });
+
+  const key = shown.map((s) => `${s.sessionId}:${tmSelected.has(String(s.sessionId)) ? 1 : 0}:${s.currentBlock}:${s.computerNumber || ""}`).join("|");
+  if (key !== tmRowsKey || !tmBody.childElementCount) {
+    tmRowsKey = key;
+    tmBody.innerHTML = shown.length
+      ? shown
+          .map((s) => {
+            const sid = escapeCell(String(s.sessionId));
+            const on = tmSelected.has(String(s.sessionId));
+            return `<tr data-tm-sid="${sid}" class="${on ? "tm-picked" : ""}">
+              <td class="tm-check"><input type="checkbox" ${on ? "checked" : ""} aria-label="Вибрати ${escapeCell(s.fullName || "")}" /></td>
+              <td><strong>${escapeCell(s.fullName || "—")}</strong><div class="tm-sub">${escapeCell(s.login || "")}</div></td>
+              <td>${escapeCell(s.className || "—")}</td>
+              <td>${s.computerNumber ? "№ " + escapeCell(s.computerNumber) : "—"}</td>
+              <td>${Number(s.currentBlock) || 1}</td>
+              <td class="tm-left"></td>
+              <td class="tm-after"></td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="7" style="text-align:center; padding: 20px;">${
+          alive.size ? "За цими умовами сесій не знайдено" : "Активних сесій немає"
+        }</td></tr>`;
+  }
+  // час оновлюємо в наявних рядках — позначки й прокрутка не збиваються
+  const byId = new Map(shown.map((s) => [String(s.sessionId), s]));
+  const affected = new Set(list.map((s) => String(s.sessionId)));
+  tmBody.querySelectorAll("tr[data-tm-sid]").forEach((tr) => {
+    const s = byId.get(tr.dataset.tmSid);
+    if (!s) return;
+    tr.querySelector(".tm-left").innerHTML = tmLeftCell(s);
+    tr.querySelector(".tm-after").innerHTML = affected.has(tr.dataset.tmSid) ? tmAfterCell(s) : `<span class="tm-muted">—</span>`;
+  });
+
+  const all = document.getElementById("tmCheckAll");
+  if (all) {
+    all.checked = shown.length > 0 && picked.length === shown.length;
+    all.indeterminate = picked.length > 0 && picked.length < shown.length;
+  }
+  const summary = document.getElementById("tmSummary");
+  if (summary) {
+    const f = tmFilters();
+    const scope = picked.length
+      ? `позначені учні: ${picked.length}`
+      : f.groupId || f.block || f.q
+      ? `усі показані в таблиці: ${shown.length}`
+      : `усі активні сесії: ${shown.length}`;
+    summary.textContent = `Зміна торкнеться — ${scope}`;
+  }
+  const clear = document.getElementById("tmClearBtn");
+  if (clear) clear.classList.toggle("hidden", !tmSelected.size);
+  const value = tmInputSeconds();
+  const btn = document.getElementById("tmApplyBtn");
+  if (btn) {
+    btn.textContent =
+      tmMode === "add" ? `Додати ${tmDurationText(value)}` : tmMode === "sub" ? `Забрати ${tmDurationText(value)}` : `Встановити ${tmDurationText(value)}`;
+  }
+}
+
+function tmSetMode(mode) {
+  tmMode = mode;
+  document.querySelectorAll("#tmMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  renderTimerTab();
+}
+
+document.getElementById("tmMode")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-mode]");
+  if (b) tmSetMode(b.dataset.mode);
+});
+
+document.getElementById("tmPresets")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-min]");
+  if (!b) return;
+  document.getElementById("tmMinutes").value = b.dataset.min;
+  document.getElementById("tmSeconds").value = "0";
+  renderTimerTab();
+});
+
+["tmMinutes", "tmSeconds", "tmSearch"].forEach((id) => document.getElementById(id)?.addEventListener("input", renderTimerTab));
+["setTimerGroup", "tmBlock"].forEach((id) => document.getElementById(id)?.addEventListener("change", renderTimerTab));
+
+tmBody?.addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-tm-sid]");
+  if (!tr) return;
+  const sid = tr.dataset.tmSid;
+  if (tmSelected.has(sid)) tmSelected.delete(sid);
+  else tmSelected.add(sid);
+  renderTimerTab();
+});
+
+document.getElementById("tmCheckAll")?.addEventListener("change", (e) => {
+  tmShownSessions().forEach((s) => {
+    if (e.target.checked) tmSelected.add(String(s.sessionId));
+    else tmSelected.delete(String(s.sessionId));
+  });
+  renderTimerTab();
+});
+
+document.getElementById("tmClearBtn")?.addEventListener("click", () => {
+  tmSelected.clear();
+  renderTimerTab();
+});
+
+document.getElementById("tmApplyBtn")?.addEventListener("click", async () => {
+  const status = document.getElementById("tmStatus");
+  const btn = document.getElementById("tmApplyBtn");
+  const value = tmInputSeconds();
+  if (tmMode !== "set" && value <= 0) {
+    status.textContent = "Вкажіть час, більший за нуль.";
+    return;
+  }
+  const { picked, list } = tmTargets();
+  if (!list.length) {
+    status.textContent = "Немає сесій, для яких можна змінити час.";
+    return;
+  }
+  const f = tmFilters();
+  const payload = { mode: tmMode === "set" ? "set" : "add", seconds: tmMode === "sub" ? -value : value };
+  let whom;
+  if (picked.length || f.q) {
+    // позначені учні або результат пошуку — точний перелік сесій
+    payload.sessionIds = list.map((s) => String(s.sessionId));
+    whom = picked.length ? `позначених учнів (${list.length})` : `знайдених учнів (${list.length})`;
+  } else {
+    if (f.groupId) payload.groupId = f.groupId;
+    if (f.block) payload.block = f.block;
+    const groupSel = document.getElementById("setTimerGroup");
+    const parts = [];
+    if (f.groupId) parts.push(`групи «${groupSel.options[groupSel.selectedIndex].text}»`);
+    if (f.block) parts.push(`${f.block}-го етапу`);
+    whom = parts.length ? `сесій ${parts.join(", ")} (${list.length})` : `УСІХ активних сесій (${list.length})`;
+  }
+  const what =
+    tmMode === "add"
+      ? `Додати ${tmDurationText(value)}`
+      : tmMode === "sub"
+      ? `Забрати ${tmDurationText(value)}`
+      : `Встановити залишок ${tmDurationText(value)}`;
+  if (!window.confirm(`${what} для ${whom}?`)) return;
+  status.textContent = "Виконується...";
+  btn.disabled = true;
+  try {
+    const resp = await fetch("/admin/set-timer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (resp.ok && data.success) {
+      const skipped = Number(data.skipped) || 0;
+      status.textContent =
+        `Час змінено для сесій: ${data.updated}` + (skipped ? `. Пропущено (перерва або етап не розпочато): ${skipped}` : "");
+      showToast("Час змінено", "success");
+      tmSelected.clear();
+      activeSessionsInFlight = false;
+      await loadActiveSessions();
+      renderTimerTab();
+    } else {
+      status.textContent = data.message || "Помилка";
+    }
+  } catch (err) {
+    status.textContent = "Помилка з'єднання";
+  }
+  btn.disabled = false;
+});
+
+setInterval(() => {
+  if (!document.hidden) renderTimerTab();
+}, 1000);
 
 // ===== Огляд (дашборд) =====
 function updateOverviewStats() {
@@ -4695,6 +4936,11 @@ function showSection(sectionName) {
   });
   if (typeof refreshBulkBar === "function") setTimeout(refreshBulkBar, 0);
   if (sectionName === "computers" && typeof loadComputers === "function") loadComputers();
+  if (sectionName === "timer") {
+    // групи комп'ютерів потрібні для фільтра «Кому»
+    if (hasPerm("computers", "sessions.view") && typeof loadComputers === "function") loadComputers();
+    if (typeof renderTimerTab === "function") renderTimerTab();
+  }
   if (sectionName === "admins" && typeof loadAdminAccounts === "function") loadAdminAccounts();
   if (sectionName === "overview" && typeof renderOverviewWidgets === "function") renderOverviewWidgets();
   if (sectionName === "test-builder" && typeof window.tbOnShow === "function") window.tbOnShow();

@@ -849,6 +849,11 @@ function buildLiveScores(scoring) {
   };
 }
 
+function blockDeadlineIso(session) {
+  const ms = sessionBlockDeadlineMs(session);
+  return ms == null ? null : new Date(ms).toISOString();
+}
+
 /** GET /admin/active-sessions — активні сесії реальному часі */
 exports.getAdminActiveSessions = async (req, res) => {
   try {
@@ -867,7 +872,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
+      .select("userId status currentBlock inBreak startedAt block1EndsAt block2EndsAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -928,6 +933,9 @@ exports.getAdminActiveSessions = async (req, res) => {
           currentBlock: Number(s.currentBlock) || 1,
           inBreak: !!s.inBreak,
           startedAt: toIsoString(s.startedAt),
+          // кінець поточного етапу — для вкладки «Таймер» (serverNow — щоб не залежати від годинника адміна)
+          blockEndsAt: blockDeadlineIso(s),
+          serverNow: Date.now(),
           currentQuestionNumber: currentQuestion?.questionNumber || null,
           currentQuestionText: currentQuestion?.questionText || currentQuestion?.question || null,
           currentQuestionType: currentQuestion?.type || null,
@@ -2028,17 +2036,44 @@ exports.getExamStatusPublic = async (_req, res) => {
   }
 };
 
-// POST /admin/set-timer — массовое изменение времени у всех активных сессий
+const TIMER_BLOCK_SECONDS = 120 * 60;
+const TIMER_MAX_SECONDS = 12 * 3600;
+
+/** Момент завершення поточного етапу сесії (мс) або null, якщо відлік зараз не йде (перерва, етап не розпочато). */
+function sessionBlockDeadlineMs(session) {
+  if (!session || session.inBreak) return null;
+  const block = Number(session.currentBlock);
+  if (block === 1) {
+    if (session.block1EndsAt) return new Date(session.block1EndsAt).getTime();
+    return session.startedAt ? new Date(session.startedAt).getTime() + TIMER_BLOCK_SECONDS * 1000 : null;
+  }
+  if (block === 2) return session.block2EndsAt ? new Date(session.block2EndsAt).getTime() : null;
+  return null;
+}
+
+/**
+ * POST /admin/set-timer — зміна часу активних сесій.
+ * body: {
+ *   mode: "set" (за замовчуванням) — встановити залишок seconds; "add" — додати seconds (від'ємне — забрати),
+ *   seconds,
+ *   sessionIds?: [...] — лише ці сесії; groupId? — лише комп'ютери групи; block?: 1|2 — лише сесії на цьому етапі
+ * }
+ * Без sessionIds/groupId/block — усі активні сесії.
+ */
 exports.adminSetTimer = async (req, res) => {
   try {
-    let { seconds } = req.body;
-    seconds = Math.max(0, Number(seconds) || 0);
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      return res.status(400).json({ success: false, message: "Некорректное значение секунд" });
+    const body = req.body || {};
+    const mode = String(body.mode || "set") === "add" ? "add" : "set";
+    const seconds = Math.round(Number(body.seconds));
+    if (!Number.isFinite(seconds) || Math.abs(seconds) > TIMER_MAX_SECONDS || (mode === "set" && seconds < 0)) {
+      return res.status(400).json({ success: false, message: "Некоректне значення часу" });
     }
-    // groupId — лише сесії на комп'ютерах цієї групи; без нього — усі активні сесії
-    const groupId = String(req.body.groupId || "");
+    if (mode === "add" && seconds === 0) {
+      return res.status(400).json({ success: false, message: "Вкажіть, скільки часу додати або забрати" });
+    }
+
     const filter = { status: "active", isFinished: { $ne: true }, annulled: { $ne: true } };
+    const groupId = String(body.groupId || "");
     if (groupId) {
       if (!mongoose.isValidObjectId(groupId)) {
         return res.status(400).json({ success: false, message: "Некоректна група" });
@@ -2046,34 +2081,58 @@ exports.adminSetTimer = async (req, res) => {
       const numbers = await require("../models/Computer").find({ groupId }).distinct("number");
       filter.computerNumber = { $in: numbers };
     }
-    const sessions = await Session.find(filter);
-    let updated = 0;
-    const timerUpdatedAt = new Date();
+    const hasIds = Array.isArray(body.sessionIds);
+    if (hasIds) {
+      const ids = body.sessionIds.map((x) => String(x)).filter((x) => mongoose.isValidObjectId(x)).slice(0, 2000);
+      if (!ids.length) return res.status(400).json({ success: false, message: "Не вибрано жодної сесії" });
+      filter._id = { $in: ids };
+    }
+    const block = Number(body.block);
+    const hasBlock = block === 1 || block === 2;
+    if (hasBlock) filter.currentBlock = block;
+
+    const sessions = await Session.find(filter).select("currentBlock inBreak startedAt block1EndsAt block2EndsAt").lean();
+    const now = Date.now();
+    const timerUpdatedAt = new Date(now);
+    const ops = [];
+    const changedIds = [];
+    let skipped = 0;
     for (const session of sessions) {
-      // Определить, какой блок сейчас активен
-      if (Number(session.currentBlock) === 1) {
-        // Сдвигаем block1EndsAt относительно текущего времени
-        session.block1EndsAt = new Date(Date.now() + seconds * 1000);
-      } else if (Number(session.currentBlock) === 2) {
-        session.block2EndsAt = new Date(Date.now() + seconds * 1000);
+      const blockNo = Number(session.currentBlock);
+      const field = blockNo === 1 ? "block1EndsAt" : blockNo === 2 ? "block2EndsAt" : "";
+      let endsAt;
+      if (mode === "set") {
+        endsAt = now + seconds * 1000;
+      } else {
+        // додаємо до поточного кінця етапу; якщо час уже вийшов — рахуємо від цієї миті
+        const current = sessionBlockDeadlineMs(session);
+        if (current == null) {
+          skipped++;
+          continue;
+        }
+        endsAt = seconds > 0 ? Math.max(now, current) + seconds * 1000 : Math.max(now, current + seconds * 1000);
       }
-      session.timerUpdatedAt = timerUpdatedAt;
-      await session.save();
-      updated++;
+      const $set = { timerUpdatedAt };
+      if (field) $set[field] = new Date(endsAt);
+      ops.push({ updateOne: { filter: { _id: session._id }, update: { $set } } });
+      changedIds.push(String(session._id));
     }
-    // учні отримують новий час миттєво через WebSocket (канал exam-timer)
+    if (ops.length) await Session.bulkWrite(ops, { ordered: false });
+
+    // учні отримують новий час миттєво через WebSocket (канал exam-timer); без нього — під час чергової звірки
     const rt = require("../helpers/realtime");
-    const payload = { seconds, updatedAt: timerUpdatedAt.toISOString(), at: Date.now() };
-    if (!groupId) {
-      rt.emitToStudents("timer-set", payload);
+    const stamp = { updatedAt: timerUpdatedAt.toISOString(), at: now };
+    if (mode === "set" && !groupId && !hasIds && !hasBlock) {
+      rt.emitToStudents("timer-set", { seconds, ...stamp });
     } else {
-      // для групи — окрема подія зі списком сесій (частинами, щоб не перевищити ліміт повідомлення)
-      const ids = sessions.map((s) => String(s._id));
-      for (let i = 0; i < ids.length; i += 200) {
-        rt.emitToStudents("timer-set-ids", { ...payload, sessionIds: ids.slice(i, i + 200) });
+      // подія зі списком сесій (частинами, щоб не перевищити ліміт повідомлення)
+      const event = mode === "set" ? "timer-set-ids" : "timer-shift";
+      const payload = mode === "set" ? { seconds, ...stamp } : { delta: seconds, ...stamp };
+      for (let i = 0; i < changedIds.length; i += 200) {
+        rt.emitToStudents(event, { ...payload, sessionIds: changedIds.slice(i, i + 200) });
       }
     }
-    res.json({ success: true, updated });
+    res.json({ success: true, updated: changedIds.length, skipped });
   } catch (err) {
     console.error("[adminSetTimer]", err);
     res.status(500).json({ success: false, message: "Помилка сервера" });
