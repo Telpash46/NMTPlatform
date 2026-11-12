@@ -3845,7 +3845,9 @@ function renderActiveSessionsTable(sessions, append = false) {
 
   if (!Array.isArray(sessions) || sessions.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="400" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
+    // colspan має дорівнювати кількості колонок: у фіксованій розкладці зайві колонки стискають заголовки
+    const cols = activeViewOld ? 12 : AJ_GROUPS.length + 1;
+    tr.innerHTML = `<td colspan="${cols}" style="text-align: center; padding: 20px;">Активних сесій немає</td>`;
     activeSessionsBody.appendChild(tr);
     return;
   }

@@ -2965,7 +2965,7 @@
       <!-- Огляд -->
       <section id="section-overview" class="section-page active">
         <div class="stat-grid">
-          <div class="stat-card">
+          <div class="stat-card" data-perm="students">
             <div class="stat-ic">
               <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </div>
@@ -2975,7 +2975,7 @@
             </div>
           </div>
 
-          <div class="stat-card">
+          <div class="stat-card" data-perm="sessions.view">
             <div class="stat-ic green">
               <svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             </div>
@@ -2985,7 +2985,7 @@
             </div>
           </div>
 
-          <div class="stat-card">
+          <div class="stat-card" data-perm="results.view">
             <div class="stat-ic">
               <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             </div>
@@ -2995,7 +2995,7 @@
             </div>
           </div>
 
-          <div class="stat-card">
+          <div class="stat-card" data-perm="results.view">
             <div class="stat-ic green">
               <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
@@ -3005,7 +3005,7 @@
             </div>
           </div>
 
-          <div class="stat-card">
+          <div class="stat-card" data-perm="results.view">
             <div class="stat-ic red">
               <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </div>
@@ -3029,15 +3029,15 @@
           <div class="gate-card">
             <span class="gate-pill"><span class="dot" data-exam-dot></span><span id="overviewExamStatus">Завантаження...</span></span>
             <div class="btn-row" style="margin-top: 0;">
-              <button type="button" class="btn-admin secondary small" data-goto="exam-gate">Керувати доступом</button>
-              <button type="button" class="btn-admin secondary small" data-goto="sessions">Живі сесії</button>
-              <button type="button" class="btn-admin secondary small" data-goto="results">Результати</button>
+              <button type="button" class="btn-admin secondary small" data-goto="exam-gate" data-perm="exam">Керувати доступом</button>
+              <button type="button" class="btn-admin secondary small" data-goto="sessions" data-perm="sessions.view">Живі сесії</button>
+              <button type="button" class="btn-admin secondary small" data-goto="results" data-perm="results.view">Результати</button>
             </div>
           </div>
         </div>
 
         <div class="ov-grid">
-          <div class="card ov-card">
+          <div class="card ov-card" data-perm="sessions.view">
             <div class="ov-head">
               <h3 class="card-title">Зараз проходять тест</h3>
               <button type="button" class="btn-admin secondary small" data-goto="sessions">Усі сесії</button>
@@ -3045,7 +3045,7 @@
             <div id="ovLive" class="ov-list"><div class="hint">Завантаження...</div></div>
           </div>
 
-          <div class="card ov-card">
+          <div class="card ov-card" data-perm="results.view">
             <div class="ov-head">
               <h3 class="card-title">Останні результати</h3>
               <button type="button" class="btn-admin secondary small" data-goto="results">Усі результати</button>
@@ -3054,7 +3054,7 @@
           </div>
         </div>
 
-        <div class="card ov-card">
+        <div class="card ov-card" data-perm="results.view">
           <div class="ov-head">
             <h3 class="card-title">Середні бали за предметами</h3>
             <span id="ovAvgNote" class="hint" style="margin: 0;"></span>
@@ -3648,7 +3648,7 @@
   <div class="toast" id="toast"></div>
 
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
-  <script defer src="/admin.js?v=20261112-roles3"></script>
+  <script defer src="/admin.js?v=20261112-roles4"></script>
   <script defer src="/test-builder.js?v=20261110-builder"></script>
 </body>
 </html>
