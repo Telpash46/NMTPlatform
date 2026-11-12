@@ -55,15 +55,6 @@ function createApp() {
     res.sendFile(path.join(publicPath, "admin.html"));
   });
 
-  // Юридичні сторінки (мова перемикається на самій сторінці: ?lang=uk|en)
-  app.get("/policy", (req, res) => {
-    res.sendFile(path.join(publicPath, "policy.html"));
-  });
-
-  app.get("/tos", (req, res) => {
-    res.sendFile(path.join(publicPath, "tos.html"));
-  });
-
   const staticOpts = {
     setHeaders(res, filePath) {
       if (/\.(html|js|css|json)$/i.test(filePath)) {
