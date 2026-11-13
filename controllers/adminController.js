@@ -1933,18 +1933,55 @@ exports.exportStudentCardsPdf = async (req, res) => {
 /** GET /admin/export/results.xlsx */
 exports.exportResultsXlsx = async (req, res) => {
   try {
-    const sessions = await Session.find({
-      ...scopeByPeriod(req),
-      status: "finished",
-      $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
-    })
-      .sort({ finishedAt: -1 })
-      .lean();
+    // Лише легкі поля (без questions/answers): повні документи сесій надто важкі для експорту всіх результатів.
+    const sessions = await Session.aggregate([
+      {
+        $match: {
+          ...scopeByPeriod(req),
+          status: "finished",
+          $or: [{ adminReport: { $ne: null } }, { subjectResults: { $ne: null } }],
+        },
+      },
+      { $sort: { finishedAt: -1, _id: -1 } },
+      { $addFields: { questionsCount: { $size: { $ifNull: ["$questions", []] } } } },
+      {
+        $project: {
+          userId: 1, periodId: 1, variant: 1, annulled: 1, status: 1, startedAt: 1, finishedAt: 1,
+          scores: 1, maxScores: 1, manualReview: 1, questionsCount: 1,
+          "scoringBreakdown.totalScore": 1, "scoringBreakdown.maxScore": 1,
+          "adminReport.userId": 1, "adminReport.surname": 1, "adminReport.name": 1, "adminReport.class": 1,
+          "adminReport.sessionId": 1, "adminReport.finishedAt": 1,
+        },
+      },
+    ]).allowDiskUse(true);
 
-    const usersById = await loadUsersMap(sessions);
-    const rows = await Promise.all(sessions.map((s) => buildAdminRowFromSession(s, { usersById })));
+    const [usersById, periods] = await Promise.all([
+      loadUsersMap(sessions),
+      Period.find().sort({ year: -1, createdAt: -1 }).lean(),
+    ]);
 
-    const exportRows = rows.map((r) => ({
+    // Рядки будуємо порціями: старі сесії без збережених балів перераховуються окремим запитом до БД.
+    const rows = [];
+    const CHUNK = 50;
+    for (let i = 0; i < sessions.length; i += CHUNK) {
+      const part = await Promise.all(
+        sessions.slice(i, i + CHUNK).map(async (s) => {
+          try {
+            return await buildAdminRowFromSession(s, { usersById, omitAnswers: true, light: true });
+          } catch (err) {
+            console.error("[exportResultsXlsx] row failed", String(s?._id), err);
+            return null;
+          }
+        })
+      );
+      part.forEach((r) => r && rows.push(r));
+    }
+
+    const HEADERS = [
+      "ПІБ", "Клас", "Логін", "Варіант", "Предмет за вибором", "Українська мова", "Математика",
+      "Історія України", "За вибором (бали)", "Усього", "Завершено", "Статус",
+    ];
+    const toExportRow = (r) => ({
       "ПІБ": r.fullName,
       "Клас": r.className,
       "Логін": r.login,
@@ -1957,12 +1994,47 @@ exports.exportResultsXlsx = async (req, res) => {
       "Усього": r.totalScore,
       "Завершено": formatDateUk(r.finishedAt),
       "Статус": r.status,
-    }));
+    });
+
+    // Окремий аркуш на кожну сесію (період), у порядку списку періодів.
+    const rowsByPeriod = new Map();
+    rows.forEach((r) => {
+      const key = r.periodId || "";
+      if (!rowsByPeriod.has(key)) rowsByPeriod.set(key, []);
+      rowsByPeriod.get(key).push(toExportRow(r));
+    });
 
     const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(exportRows);
-    XLSX.utils.book_append_sheet(wb, ws, "Результати");
-    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer" });
+    const usedNames = new Set();
+    const sheetName = (raw) => {
+      // Excel: до 31 символу, без \ / ? * [ ] :
+      const base = String(raw || "").replace(/[\\/?*[\]:]/g, "-").replace(/^'+|'+$/g, "").trim() || "Результати";
+      let name = base.slice(0, 31);
+      for (let n = 2; usedNames.has(name.toLowerCase()); n += 1) {
+        const suffix = ` (${n})`;
+        name = base.slice(0, 31 - suffix.length) + suffix;
+      }
+      usedNames.add(name.toLowerCase());
+      return name;
+    };
+    const appendSheet = (title, list) => {
+      const ws = XLSX.utils.json_to_sheet(list, { header: HEADERS });
+      ws["!cols"] = [{ wch: 32 }, { wch: 8 }, { wch: 16 }, { wch: 8 }, { wch: 22 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 18 }, { wch: 8 }, { wch: 20 }, { wch: 22 }];
+      XLSX.utils.book_append_sheet(wb, ws, sheetName(title));
+    };
+
+    periods.forEach((p) => {
+      const list = rowsByPeriod.get(String(p._id));
+      if (!list) return;
+      appendSheet(`${p.year} ${p.name}`, list);
+      rowsByPeriod.delete(String(p._id));
+    });
+    // Сесії без періоду або з видаленим періодом
+    const orphanRows = [...rowsByPeriod.values()].flat();
+    if (orphanRows.length) appendSheet("Без сесії", orphanRows);
+    if (!wb.SheetNames.length) appendSheet("Результати", []);
+
+    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer", compression: true });
 
     res.setHeader(
       "Content-Type",
