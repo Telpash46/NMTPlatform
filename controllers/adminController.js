@@ -4,6 +4,7 @@
 
 const mongoose = require("mongoose");
 const XLSX = require("xlsx");
+const { buildResultsWorkbook } = require("../helpers/resultsXlsx");
 
 const Session = require("../models/Session");
 const User = require("../models/User");
@@ -1977,71 +1978,17 @@ exports.exportResultsXlsx = async (req, res) => {
       part.forEach((r) => r && rows.push(r));
     }
 
-    const HEADERS = [
-      "ПІБ", "Клас", "Логін", "Варіант", "Предмет за вибором", "Українська мова", "Математика",
-      "Історія України", "За вибором (бали)", "Усього", "Завершено", "Статус",
-    ];
-    const toExportRow = (r) => ({
-      "ПІБ": r.fullName,
-      "Клас": r.className,
-      "Логін": r.login,
-      "Варіант": r.variant,
-      "Предмет за вибором": r.electiveSubject,
-      "Українська мова": r.ukrScore,
-      "Математика": r.mathScore,
-      "Історія України": r.historyScore,
-      "За вибором (бали)": r.electiveScore,
-      "Усього": r.totalScore,
-      "Завершено": formatDateUk(r.finishedAt),
-      "Статус": r.status,
+    const periodNames = new Map(periods.map((p) => [String(p._id), `${p.year} ${p.name}`.trim()]));
+    const buffer = await buildResultsWorkbook(rows, {
+      periodLabel: (id) => periodNames.get(String(id || "")) || "Без сесії",
     });
-
-    // Окремий аркуш на кожну сесію (період), у порядку списку періодів.
-    const rowsByPeriod = new Map();
-    rows.forEach((r) => {
-      const key = r.periodId || "";
-      if (!rowsByPeriod.has(key)) rowsByPeriod.set(key, []);
-      rowsByPeriod.get(key).push(toExportRow(r));
-    });
-
-    const wb = XLSX.utils.book_new();
-    const usedNames = new Set();
-    const sheetName = (raw) => {
-      // Excel: до 31 символу, без \ / ? * [ ] :
-      const base = String(raw || "").replace(/[\\/?*[\]:]/g, "-").replace(/^'+|'+$/g, "").trim() || "Результати";
-      let name = base.slice(0, 31);
-      for (let n = 2; usedNames.has(name.toLowerCase()); n += 1) {
-        const suffix = ` (${n})`;
-        name = base.slice(0, 31 - suffix.length) + suffix;
-      }
-      usedNames.add(name.toLowerCase());
-      return name;
-    };
-    const appendSheet = (title, list) => {
-      const ws = XLSX.utils.json_to_sheet(list, { header: HEADERS });
-      ws["!cols"] = [{ wch: 32 }, { wch: 8 }, { wch: 16 }, { wch: 8 }, { wch: 22 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 18 }, { wch: 8 }, { wch: 20 }, { wch: 22 }];
-      XLSX.utils.book_append_sheet(wb, ws, sheetName(title));
-    };
-
-    periods.forEach((p) => {
-      const list = rowsByPeriod.get(String(p._id));
-      if (!list) return;
-      appendSheet(`${p.year} ${p.name}`, list);
-      rowsByPeriod.delete(String(p._id));
-    });
-    // Сесії без періоду або з видаленим періодом
-    const orphanRows = [...rowsByPeriod.values()].flat();
-    if (orphanRows.length) appendSheet("Без сесії", orphanRows);
-    if (!wb.SheetNames.length) appendSheet("Результати", []);
-
-    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "buffer", compression: true });
 
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
     res.setHeader("Content-Disposition", 'attachment; filename="nmt-results.xlsx"');
-    res.send(buffer);
+    res.send(Buffer.from(buffer));
   } catch (err) {
     console.error("[exportResultsXlsx]", err);
     res.status(500).json({ success: false });

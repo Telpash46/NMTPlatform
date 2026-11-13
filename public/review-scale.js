@@ -130,5 +130,8 @@
     return result;
   }
 
-  window.NmtScale = { SOURCE_URL, normalizeSlug, rowsFor, minFor, titleFor, convert };
+  const api = { SOURCE_URL, normalizeSlug, rowsFor, minFor, titleFor, convert };
+  if (typeof window !== "undefined") window.NmtScale = api;
+  // Той самий файл використовується на сервері (експорт в Excel).
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
