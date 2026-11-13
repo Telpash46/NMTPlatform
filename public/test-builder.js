@@ -93,6 +93,78 @@
     return data;
   }
 
+  /** Завантаження зображення на сервер; однакові файли (за хешем) сервер не дублює. */
+  async function uploadImage(file) {
+    if (!file) throw new Error("Файл не вибрано");
+    if (file.size > 4 * 1024 * 1024) throw new Error("Файл завеликий (максимум 4 МБ)");
+    const res = await fetch("/admin/test-builder/images", {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "") },
+      body: file,
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      /* не JSON */
+    }
+    if (!res.ok || !data || data.success === false) {
+      throw new Error((data && data.message) || "Помилка завантаження (" + res.status + ")");
+    }
+    return data;
+  }
+
+  /** Поле «посилання» + кнопка завантаження + мініатюра. obj[key] зберігає адресу зображення. */
+  function imageInput(obj, key, placeholder) {
+    const input = bound("input", { type: "text", class: "tb-input", placeholder }, obj, key);
+    const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", style: "display:none" });
+    const status = h("span", { class: "tb-hint" });
+    const preview = h("img", { class: "tb-img-preview", alt: "", style: "max-height:80px;max-width:160px;display:none;margin-top:6px;border:1px solid #ccc;border-radius:4px" });
+    const refresh = () => {
+      const v = String(obj[key] || "").trim();
+      preview.style.display = v ? "block" : "none";
+      if (v) preview.src = v;
+    };
+    input.addEventListener("change", refresh);
+    const btn = h("button", { type: "button", class: "btn-admin small secondary", text: "Завантажити файл" });
+    const clear = h("button", {
+      type: "button",
+      class: "btn-admin small secondary",
+      text: "Прибрати",
+      onclick: () => {
+        obj[key] = "";
+        input.value = "";
+        status.textContent = "";
+        refresh();
+      },
+    });
+    btn.addEventListener("click", () => file.click());
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      file.value = "";
+      if (!f) return;
+      btn.disabled = true;
+      status.textContent = "Завантаження…";
+      try {
+        const r = await uploadImage(f);
+        obj[key] = r.url;
+        input.value = r.url;
+        status.textContent = r.reused ? "Таке зображення вже було — використано наявне" : "Завантажено";
+        refresh();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    refresh();
+    return h("div", { class: "tb-image-input" }, [
+      h("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" }, [input, btn, clear, file]),
+      status,
+      preview,
+    ]);
+  }
+
   function plain(text) {
     return String(text || "")
       .replace(/<[^>]*>/g, " ")
@@ -751,7 +823,7 @@
       if (opts.image) {
         line.appendChild(
           h("div", { class: "tb-item-sub" }, [
-            bound("input", { type: "text", class: "tb-input", placeholder: "Зображення варіанта: посилання або /images/… (необов'язково)" }, r, "image"),
+            imageInput(r, "image", "Зображення варіанта: посилання або завантажте файл (необов'язково)"),
           ])
         );
       }
@@ -979,8 +1051,8 @@
       stemHtml,
       field(
         "Зображення до умови",
-        bound("input", { type: "text", class: "tb-input", placeholder: "https://… або /images/назва.png" }, ed, "imagePath"),
-        "Вкажіть посилання на зображення або шлях до файлу, який уже лежить у папці images на сервері."
+        imageInput(ed, "imagePath", "https://… , /images/назва.png або завантажте файл"),
+        "Завантажте файл (PNG, JPEG, GIF, WebP, до 4 МБ) або вкажіть посилання. Однакові файли не зберігаються двічі."
       ),
       typeSpecific(),
       advanced,

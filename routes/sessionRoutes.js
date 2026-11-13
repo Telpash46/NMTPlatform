@@ -145,6 +145,13 @@ router.get("/admin/test-builder/variants", can("tests", "exam"), testBuilder.lis
 router.post("/admin/test-builder/variants", can("tests"), testBuilder.createVariant);
 router.patch("/admin/test-builder/variants/:number", can("tests"), testBuilder.updateVariant);
 router.delete("/admin/test-builder/variants/:number", can("tests"), testBuilder.deleteVariant);
+const imageUpload = require("../controllers/imageUploadController");
+router.post(
+  "/admin/test-builder/images",
+  can("tests"),
+  express.raw({ type: "image/*", limit: imageUpload.MAX_IMAGE_BYTES }),
+  imageUpload.uploadImage
+);
 router.get("/admin/test-builder/questions", can("tests"), testBuilder.listQuestions);
 router.post("/admin/test-builder/questions", can("tests"), testBuilder.createQuestion);
 router.post("/admin/test-builder/questions/reorder", can("tests"), testBuilder.reorderQuestions);

@@ -77,6 +77,7 @@ function createApp() {
     },
   };
 
+  app.get("/uploads/:hash", require("./controllers/imageUploadController").serveImage);
   app.use("/images", express.static(path.join(publicPath, "images"), staticOpts));
   if (fs.existsSync(refMaterialsPath)) {
     app.use("/ref", express.static(refMaterialsPath, refStaticOpts));
