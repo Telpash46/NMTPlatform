@@ -8,8 +8,22 @@ const { normalizeImportedQuestion, UA_MARKS, EN_MARKS } = require("./questionImp
 
 const DEFAULT_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
-const MAX_AI_TEXT_CHARS = 300_000;
-const TIMEOUT_MS = 90_000;
+
+function intEnv(name, fallback, min, max) {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0
+    ? Math.min(max, Math.max(min, Math.round(value)))
+    : fallback;
+}
+
+/**
+ * Vercel вбиває функцію (~SIGKILL 137), якщо запит триває понад ліміт тарифу.
+ * Тому ШІ-виклик жорстко обмежений і завжди має запас на евристичний fallback.
+ * Для Pro можна збільшити GROQ_TIMEOUT_MS / GROQ_MAX_TOKENS у .env.
+ */
+const MAX_AI_TEXT_CHARS = intEnv("GROQ_MAX_TEXT_CHARS", 60_000, 2_000, 150_000);
+const TIMEOUT_MS = intEnv("GROQ_TIMEOUT_MS", 5_000, 1_000, 25_000);
+const MAX_COMPLETION_TOKENS = intEnv("GROQ_MAX_TOKENS", 6_000, 500, 16_000);
 
 function aiConfig() {
   const key = String(process.env.GROQ_API_KEY || "").trim();
@@ -96,7 +110,7 @@ async function parseQuestionsWithAi(text, opts = {}) {
       body: JSON.stringify({
         model: config.model,
         temperature: 0,
-        max_completion_tokens: 32_000,
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [
           { role: "system", content: systemPrompt(opts) },
           { role: "user", content: `Текст документа:\n\n${source}` },
@@ -137,4 +151,10 @@ async function parseQuestionsWithAi(text, opts = {}) {
   }
 }
 
-module.exports = { aiConfig, parseQuestionsWithAi, MAX_AI_TEXT_CHARS };
+module.exports = {
+  aiConfig,
+  parseQuestionsWithAi,
+  MAX_AI_TEXT_CHARS,
+  AI_TIMEOUT_MS: TIMEOUT_MS,
+  MAX_COMPLETION_TOKENS,
+};

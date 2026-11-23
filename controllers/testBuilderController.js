@@ -22,7 +22,7 @@ const {
 } = require("../helpers/variants");
 const { extractTextFromFile } = require("../helpers/documentTextExtractor");
 const { normalizeImportedQuestion, parseQuestionsFromText } = require("../helpers/questionImportParser");
-const { aiConfig, parseQuestionsWithAi } = require("../helpers/aiQuestionParser");
+const { aiConfig, parseQuestionsWithAi, AI_TIMEOUT_MS } = require("../helpers/aiQuestionParser");
 
 /** Vercel дозволяє ~4,5 МБ тіла запиту — тримаємося того ж ліміту, що й завантаження зображень. */
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
@@ -267,6 +267,18 @@ function decodedHeader(req, name) {
   } catch {
     return raw;
   }
+}
+
+/**
+ * Не даємо ШІ-виклику з'їсти весь бюджет часу serverless-функції.
+ * Якщо запит перевищив дедлайн — повертаємо fallback і йдемо до евристики.
+ */
+function withDeadline(promise, ms, fallback) {
+  let timer;
+  const guard = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
 
 /** Контекст імпорту: однопредметний варіант жорстко обмежує предмет своїм налаштуванням. */
@@ -547,7 +559,11 @@ exports.parseImportedDocument = async (req, res) => {
     if (ai.available && !useAi) {
       warnings.push("ШІ вимкнено для цього запиту — використано евристичний розбір.");
     } else if (ai.available) {
-      const result = await parseQuestionsWithAi(extracted.text, context);
+      const result = await withDeadline(parseQuestionsWithAi(extracted.text, context), AI_TIMEOUT_MS + 2_000, {
+        questions: [],
+        warnings: [],
+        error: "час очікування ШІ вичерпано",
+      });
       if (result.error) warnings.push(`ШІ недоступний: ${result.error}. Використано евристичний розбір.`);
       if (result.warnings && result.warnings.length) warnings.push(...result.warnings);
       if (result.questions && result.questions.length) {

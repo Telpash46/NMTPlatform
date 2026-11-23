@@ -142,7 +142,13 @@
       /* не JSON */
     }
     if (!res.ok || !data || data.success === false) {
-      throw new Error((data && data.message) || "Помилка розбору файлу (" + res.status + ")");
+      const serverMessage = data && data.message ? data.message : "";
+      throw new Error(
+        serverMessage ||
+          (res.status === 500
+            ? "Сервер не впорався з розбором файлу. Спробуйте ще раз або збережіть документ як DOCX."
+            : "Помилка розбору файлу (" + res.status + ")")
+      );
     }
     return data;
   }
@@ -1280,10 +1286,6 @@
         h("div", { class: "tb-dialog-head" }, [h("h3", { text: "Розбір документа" })]),
         h("div", { class: "tb-dialog-body" }, [
           h("p", { class: "tb-hint", text: "Читаємо файл і визначаємо питання, варіанти та правильні відповіді…" }),
-          h("p", {
-            class: "tb-hint",
-            text: "Якщо на сервері налаштовано GROQ_API_KEY, текст документа надсилається до Groq для розпізнавання.",
-          }),
           h("p", { class: "tb-import-file", text: fileName }),
         ]),
       ])
@@ -1498,7 +1500,12 @@
       renderImportPreview();
     } catch (e) {
       closeImportPreview();
-      window.alert(e.message);
+      const raw = String((e && e.message) || "");
+      window.alert(
+        raw && !/^(fetch failed|network error|failed to fetch)/i.test(raw)
+          ? raw
+          : "Сервер не відповів. Спробуйте ще раз або збережіть документ як DOCX."
+      );
     } finally {
       if (els.importFile) els.importFile.value = "";
     }

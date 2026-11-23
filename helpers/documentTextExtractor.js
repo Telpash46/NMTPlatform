@@ -12,7 +12,8 @@ const zlib = require("zlib");
 const { spawnSync } = require("child_process");
 
 const MAX_TEXT_CHARS = 1_500_000;
-const CONVERTER_TIMEOUT_MS = 20_000;
+const MAX_INFLATE_BYTES = 16 * 1024 * 1024;
+const CONVERTER_TIMEOUT_MS = 8_000;
 
 function normalizeText(value) {
   return String(value || "")
@@ -68,10 +69,10 @@ function readZipEntry(buf, wantedName) {
       if (method === 0) return data;
       if (method === 8) {
         try {
-          return zlib.inflateRawSync(data);
+          return zlib.inflateRawSync(data, { maxOutputLength: MAX_INFLATE_BYTES });
         } catch {
           try {
-            return zlib.inflateSync(data);
+            return zlib.inflateSync(data, { maxOutputLength: MAX_INFLATE_BYTES });
           } catch {
             return null;
           }
@@ -220,10 +221,10 @@ function extractPdfStreams(buf) {
     const raw = buf.slice(start, end);
     let decoded = null;
     try {
-      decoded = zlib.inflateRawSync(raw).toString("latin1");
+      decoded = zlib.inflateRawSync(raw, { maxOutputLength: MAX_INFLATE_BYTES }).toString("latin1");
     } catch {
       try {
-        decoded = zlib.inflateSync(raw).toString("latin1");
+        decoded = zlib.inflateSync(raw, { maxOutputLength: MAX_INFLATE_BYTES }).toString("latin1");
       } catch {
         decoded = raw.toString("latin1");
       }
