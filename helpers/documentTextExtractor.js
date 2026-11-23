@@ -229,7 +229,11 @@ function extractPdfStreams(buf) {
         decoded = raw.toString("latin1");
       }
     }
-    if (/BT|BT\s|\bBT\b/.test(decoded)) out += textFromPdfContent(decoded) + "\n";
+    // Шрифти й інші бінарні потоки теж можуть містити випадковий "BT".
+    // Беремо тільки справжній текстовий потік: BT … ET + оператор виводу тексту.
+    if (/\bBT\b[\s\S]*?\bET\b/.test(decoded) && /\b(?:Tj|TJ|'|\")\b/.test(decoded)) {
+      out += textFromPdfContent(decoded) + "\n";
+    }
     re.lastIndex = end + 9;
   }
   return out;
@@ -261,15 +265,27 @@ function tryPdftotext(buf) {
   }
 }
 
+/** Відсікає випадкові бінарні дані, які інакше потрапляють у прев'ю як «питання». */
+function hasBinaryGarbage(text) {
+  const sample = String(text || "").slice(0, 5000);
+  if (!sample) return true;
+  let bad = 0;
+  for (const ch of sample) {
+    const code = ch.codePointAt(0);
+    if ((code < 32 && ch !== "\n" && ch !== "\r" && ch !== "\t") || code === 0xfffd) bad += 1;
+  }
+  return bad / sample.length > 0.02;
+}
+
 function extractPdf(buf) {
   const text = tryPdftotext(buf);
-  if (text) return { text, method: "pdf-pdftotext" };
+  if (text && !hasBinaryGarbage(text)) return { text, method: "pdf-pdftotext" };
   const fallback = normalizeText(extractPdfStreams(buf));
-  if (!fallback) {
+  if (!fallback || hasBinaryGarbage(fallback)) {
     return {
       text: "",
       warning:
-        "Не вдалося витягти текст із PDF. Встановіть poppler-utils (pdftotext) або збережіть документ у DOCX/TXT.",
+        "Не вдалося витягти текст із PDF без pdftotext. Збережіть документ як DOCX або TXT — тоді розбір буде точним.",
     };
   }
   return {

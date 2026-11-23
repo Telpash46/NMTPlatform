@@ -6,7 +6,7 @@
 
 const { normalizeImportedQuestion, UA_MARKS, EN_MARKS } = require("./questionImportParser");
 
-const DEFAULT_MODEL = "openai/gpt-oss-120b";
+const DEFAULT_MODEL = "openai/gpt-oss-20b";
 const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 
 function intEnv(name, fallback, min, max) {
@@ -17,13 +17,15 @@ function intEnv(name, fallback, min, max) {
 }
 
 /**
- * Vercel вбиває функцію (~SIGKILL 137), якщо запит триває понад ліміт тарифу.
- * Тому ШІ-виклик жорстко обмежений і завжди має запас на евристичний fallback.
- * Для Pro можна збільшити GROQ_TIMEOUT_MS / GROQ_MAX_TOKENS у .env.
+ * Два жорсткі ліміти:
+ *  1) Vercel вбиває функцію (~SIGKILL 137), якщо запит триває понад ліміт тарифу;
+ *  2) безкоштовний Groq дає 8000 TPM — сума вхідних токенів + max_completion_tokens
+ *     має бути меншою за це значення, інакше приходить 413 "Request too large".
+ * Дефолти підібрані так, щоб укластися в обидва. Більші значення — тільки для Dev Tier.
  */
-const MAX_AI_TEXT_CHARS = intEnv("GROQ_MAX_TEXT_CHARS", 60_000, 2_000, 150_000);
+const MAX_AI_TEXT_CHARS = intEnv("GROQ_MAX_TEXT_CHARS", 10_000, 2_000, 30_000);
 const TIMEOUT_MS = intEnv("GROQ_TIMEOUT_MS", 5_000, 1_000, 25_000);
-const MAX_COMPLETION_TOKENS = intEnv("GROQ_MAX_TOKENS", 6_000, 500, 16_000);
+const MAX_COMPLETION_TOKENS = intEnv("GROQ_MAX_TOKENS", 2_000, 500, 4_000);
 
 function aiConfig() {
   const key = String(process.env.GROQ_API_KEY || "").trim();
@@ -93,7 +95,9 @@ async function parseQuestionsWithAi(text, opts = {}) {
       available: true,
       model: config.model,
       questions: [],
-      warnings: ["Документ надто великий для ШІ — використано евристичний розбір."],
+      warnings: [
+        `Документ надто великий для ШІ (ліміт ${MAX_AI_TEXT_CHARS} символів через TPM-обмеження Groq) — використано евристичний розбір.`,
+      ],
     };
   }
 
