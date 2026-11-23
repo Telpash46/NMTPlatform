@@ -27,6 +27,17 @@ const MAX_AI_TEXT_CHARS = intEnv("GROQ_MAX_TEXT_CHARS", 10_000, 2_000, 30_000);
 const TIMEOUT_MS = intEnv("GROQ_TIMEOUT_MS", 8_000, 1_000, 25_000);
 const MAX_COMPLETION_TOKENS = intEnv("GROQ_MAX_TOKENS", 2_000, 500, 4_000);
 
+/**
+ * gpt-oss — reasoning-модель: токени міркувань зараховуються до max_completion_tokens.
+ * За замовчуванням (medium) при ліміті 2000 відповідь може бути порожньою:
+ * content: "", finish_reason: "length". Тому явно ставимо найменші зусилля.
+ */
+const REASONING_EFFORT = ["low", "medium", "high"].includes(
+  String(process.env.GROQ_REASONING_EFFORT || "").trim().toLowerCase()
+)
+  ? String(process.env.GROQ_REASONING_EFFORT).trim().toLowerCase()
+  : "low";
+
 function aiConfig() {
   const key = String(process.env.GROQ_API_KEY || "").trim();
   const disabled = String(process.env.QUESTION_IMPORT_AI || "").toLowerCase() === "off";
@@ -159,6 +170,11 @@ async function parseQuestionsWithAi(text, opts = {}) {
         model: config.model,
         temperature: 0,
         max_completion_tokens: MAX_COMPLETION_TOKENS,
+        // Без цього gpt-oss витрачає весь бюджет на reasoning і повертає content: "".
+        reasoning_effort: REASONING_EFFORT,
+        include_reasoning: false,
+        // Гарантує валідний JSON навіть якщо модель додасть пояснення.
+        response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemPrompt(opts) },
           { role: "user", content: `Текст документа:\n\n${source}` },
@@ -170,9 +186,20 @@ async function parseQuestionsWithAi(text, opts = {}) {
       throw new Error(`Groq ${res.status}: ${detail.slice(0, 300)}`);
     }
     const payload = await res.json();
-    const content = payload && payload.choices && payload.choices[0] && payload.choices[0].message
-      ? payload.choices[0].message.content
-      : "";
+    const choice = payload && payload.choices && payload.choices[0];
+    const message = (choice && choice.message) || {};
+    const content = message.content || "";
+    if (!String(content).trim()) {
+      const reasoning = Number(
+        payload?.usage?.completion_tokens_details?.reasoning_tokens || 0
+      );
+      const finishedByLength = choice && choice.finish_reason === "length";
+      throw new Error(
+        finishedByLength
+          ? `ШІ витратив увесь бюджет токенів на міркування (${reasoning} reasoning-токенів, ліміт ${MAX_COMPLETION_TOKENS}). Зменшіть GROQ_MAX_TEXT_CHARS або збільште GROQ_MAX_TOKENS.`
+          : "ШІ повернув порожню відповідь"
+      );
+    }
     const { value: parsed, repaired } = parseQuestionsJson(content);
     const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.questions) ? parsed.questions : [];
     const questions = list
