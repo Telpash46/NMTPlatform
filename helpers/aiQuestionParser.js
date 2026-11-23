@@ -24,7 +24,7 @@ function intEnv(name, fallback, min, max) {
  * Дефолти підібрані так, щоб укластися в обидва. Більші значення — тільки для Dev Tier.
  */
 const MAX_AI_TEXT_CHARS = intEnv("GROQ_MAX_TEXT_CHARS", 10_000, 2_000, 30_000);
-const TIMEOUT_MS = intEnv("GROQ_TIMEOUT_MS", 5_000, 1_000, 25_000);
+const TIMEOUT_MS = intEnv("GROQ_TIMEOUT_MS", 8_000, 1_000, 25_000);
 const MAX_COMPLETION_TOKENS = intEnv("GROQ_MAX_TOKENS", 2_000, 500, 4_000);
 
 function aiConfig() {
@@ -67,12 +67,56 @@ function extractJson(content) {
   return fenced.slice(start);
 }
 
+/**
+ * Якщо модель впирається в ліміт токенів, JSON буває обрізаний.
+ * Дістаємо всі завершені об'єкти питань, щоб не втрачати весь документ.
+ */
+function parseQuestionsJson(content) {
+  const raw = extractJson(content);
+  try {
+    return { value: JSON.parse(raw), repaired: false };
+  } catch (_) {
+    /* пробуємо відновити */
+  }
+  const start = raw.indexOf("[");
+  if (start < 0) throw new Error("AI не повернув валідний JSON");
+  const objects = [];
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let from = -1;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") {
+      if (depth === 0) from = i;
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0 && from >= 0) {
+        objects.push(raw.slice(from, i + 1));
+        from = -1;
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+  if (!objects.length) throw new Error("AI не повернув валідний JSON");
+  return { value: JSON.parse(`[${objects.join(",")}]`), repaired: true };
+}
+
 function systemPrompt(opts) {
   const subject = opts.subject ? ` Предмет уже відомий: ${opts.subject}.` : "";
   const marks = opts.subject === "english" ? EN_MARKS.join(", ") : UA_MARKS.join(", ");
   return `Ти помічник адміністратора НМТ. Перетвори текст документа з тестом на структурований JSON.
 Правила:
-- Поверни ТІЛЬКИ валідний JSON: {"questions":[...]}. Без пояснень і markdown.
+- Поверни ТІЛЬКИ валідний JSON: {"questions":[...]}. Без пояснень і markdown. Пиши мінімізовано: без відступів і зайвих перенесень рядків, щоб не витрачати токени.
 - Кожне питання: {"subject","type","questionText","options","correctAnswer","unit","leftItems","rightItems","items","subQuestions","choices","textBody"}.
 - subject — один із: ukr_language, math, history, english, ukr_literature, chemistry, physics, geography, biology. Якщо в тексті є назва предмету — використай її.${subject}
 - type — single_choice, multi_select, open_numeric, matching, sequence або structured_open.
@@ -129,19 +173,17 @@ async function parseQuestionsWithAi(text, opts = {}) {
     const content = payload && payload.choices && payload.choices[0] && payload.choices[0].message
       ? payload.choices[0].message.content
       : "";
-    const parsed = JSON.parse(extractJson(content));
+    const { value: parsed, repaired } = parseQuestionsJson(content);
     const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.questions) ? parsed.questions : [];
     const questions = list
       .map((raw, i) =>
         normalizeImportedQuestion({ ...(raw || {}), sourceNumber: Number(raw && raw.sourceNumber) || i + 1 }, opts)
       )
       .filter((q) => q.questionText);
-    return {
-      available: true,
-      model: config.model,
-      questions,
-      warnings: questions.length ? [] : ["ШІ не знайшов питань у документі."],
-    };
+    const warnings = [];
+    if (repaired) warnings.push("ШІ повернув неповний JSON — відновлено завершені питання.");
+    if (!questions.length) warnings.push("ШІ не знайшов питань у документі.");
+    return { available: true, model: config.model, questions, warnings };
   } catch (err) {
     return {
       available: true,

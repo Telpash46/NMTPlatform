@@ -288,10 +288,15 @@ function extractPdf(buf) {
         "Не вдалося витягти текст із PDF без pdftotext. Збережіть документ як DOCX або TXT — тоді розбір буде точним.",
     };
   }
+  const lineBreaks = (fallback.match(/\n/g) || []).length;
+  const structureHint =
+    fallback.length > 1000 && lineBreaks < 3
+      ? " Схоже, рядки злиплися — для точного розбору збережіть файл як DOCX."
+      : "";
   return {
     text: fallback,
     method: "pdf-heuristic",
-    warning: "Текст витягнуто евристично — перевірте розділові знаки у прев'ю перед імпортом.",
+    warning: "Текст витягнуто евристично — перевірте розділові знаки у прев'ю перед імпортом." + structureHint,
   };
 }
 

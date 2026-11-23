@@ -559,7 +559,7 @@ exports.parseImportedDocument = async (req, res) => {
     if (ai.available && !useAi) {
       warnings.push("ШІ вимкнено для цього запиту — використано евристичний розбір.");
     } else if (ai.available) {
-      const result = await withDeadline(parseQuestionsWithAi(extracted.text, context), AI_TIMEOUT_MS + 2_000, {
+      const result = await withDeadline(parseQuestionsWithAi(extracted.text, context), AI_TIMEOUT_MS + 800, {
         questions: [],
         warnings: [],
         error: "час очікування ШІ вичерпано",
