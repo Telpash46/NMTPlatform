@@ -202,28 +202,6 @@
     return REQUIRED_SUBJECTS.filter((s) => !(v.counts && v.counts[s] > 0));
   }
 
-  /** Тумблер на картці варіанта: увімкнення веде у вибір предмета, вимкнення — одразу зберігається. */
-  async function onSingleSubjectToggle(v, enabled, checkbox) {
-    if (v.builtin) return;
-    if (enabled) {
-      checkbox.checked = false;
-      openVariantDialog({ edit: v, enableMode: true });
-      return;
-    }
-    try {
-      await api("PATCH", "/admin/test-builder/variants/" + v.number, {
-        singleSubjectMode: false,
-        singleSubject: "",
-      });
-      await loadVariants();
-      if (state.openVariant === v.number) renderPanelHead();
-      notifyVariantsChanged();
-    } catch (e) {
-      window.alert(e.message);
-      await loadVariants();
-    }
-  }
-
   function notifyVariantsChanged() {
     if (typeof window.refreshStudentVariantOptions === "function") window.refreshStudentVariantOptions();
   }
@@ -250,6 +228,7 @@
               text: "1 предмет: " + (v.singleSubjectName || subjectName(v.singleSubject)),
             })
           : null,
+        h("span", { class: "tb-badge", text: (v.timerMinutes || 120) + " хв" }),
         v.builtin ? h("span", { class: "tb-badge", text: "вбудований" }) : null,
         v.isStudentVariant ? h("span", { class: "tb-badge accent", text: "зараз для учнів" }) : null,
         v.builtin
@@ -277,7 +256,7 @@
           : h("button", {
               type: "button",
               class: "btn-admin small secondary",
-              text: "Назва",
+              text: "Налаштування",
               onclick: () => openVariantDialog({ edit: v }),
             }),
         v.builtin || v.isStudentVariant
@@ -314,15 +293,6 @@
                 h("div", { class: "tb-variant-name", text: v.title || "Варіант " + v.number }),
                 v.description ? h("div", { class: "tb-variant-sub", text: v.description }) : null,
               ]),
-            ]),
-            h("label", { class: "tb-mode-line" }, [
-              h("input", {
-                type: "checkbox",
-                checked: !!v.singleSubjectMode,
-                disabled: !!v.builtin,
-                onchange: (e) => onSingleSubjectToggle(v, e.target.checked, e.target),
-              }),
-              h("span", { text: "Тільки один предмет" }),
             ]),
             badges,
             actions,
@@ -419,6 +389,21 @@
       }),
     ]);
 
+    // Час таймера задається окремо для кожного варіанта й зберігається у знімку сесії.
+    const timerInput = h("input", {
+      type: "number",
+      class: "tb-input",
+      min: "1",
+      max: "360",
+      step: "1",
+      value: String(edit && edit.timerMinutes ? edit.timerMinutes : 120),
+    });
+    const timerField = h("label", { class: "tb-field" }, [
+      h("span", { class: "tb-label", text: "Час на тест, хвилин" }),
+      timerInput,
+      h("span", { class: "tb-hint", text: "Від 1 до 360 хвилин. Для однопредметного варіанта це весь час тесту." }),
+    ]);
+
     const error = h("div", { class: "tb-error", role: "alert" });
     const save = h("button", { type: "button", class: "btn-admin", text: edit ? "Зберегти" : "Створити варіант" });
 
@@ -427,15 +412,16 @@
       save.disabled = true;
       error.textContent = "";
       try {
-        const modeFields = {
+        const variantFields = {
           singleSubjectMode: singleMode.checked,
           singleSubject: singleMode.checked ? subjectSelect.value : "",
+          timerMinutes: Number(timerInput.value),
         };
         if (edit) {
           await api("PATCH", "/admin/test-builder/variants/" + edit.number, {
             title: title.value,
             description: desc.value,
-            ...modeFields,
+            ...variantFields,
           });
           close();
           await loadVariants();
@@ -445,7 +431,7 @@
             title: title.value,
             description: desc.value,
             copyFrom: copy.value === "" ? undefined : Number(copy.value),
-            ...modeFields,
+            ...variantFields,
           });
           close();
           await loadVariants();
@@ -469,6 +455,7 @@
           h("label", { class: "tb-field" }, [h("span", { class: "tb-label", text: "Назва" }), title]),
           h("label", { class: "tb-field" }, [h("span", { class: "tb-label", text: "Опис" }), desc]),
           modeBox,
+          timerField,
           edit
             ? null
             : h("label", { class: "tb-field" }, [
@@ -500,7 +487,9 @@
 
   async function openVariant(number) {
     state.openVariant = number;
-    if (!state.subject) state.subject = state.subjects.length ? state.subjects[0].slug : null;
+    const v = variantByNumber(number);
+    if (v && v.singleSubjectMode) state.subject = v.singleSubject;
+    else if (!state.subject) state.subject = state.subjects.length ? state.subjects[0].slug : null;
     els.panel.hidden = false;
     renderVariants();
     renderPanelHead();
@@ -516,8 +505,14 @@
       ? "Вбудований бланк доступний лише для перегляду. Щоб змінити питання — створіть копію."
       : v.description || "Додавайте питання за предметами. Порядок у списку — порядок у тесті.";
 
+    // В однопредметному варіанті в конструкторі не показуємо інші предмети взагалі.
+    if (v.singleSubjectMode && state.subject !== v.singleSubject) state.subject = v.singleSubject;
+    const visibleSubjects = v.singleSubjectMode
+      ? state.subjects.filter((s) => s.slug === v.singleSubject)
+      : state.subjects;
+
     els.subjects.textContent = "";
-    state.subjects.forEach((s) => {
+    visibleSubjects.forEach((s) => {
       const n = (v.counts && v.counts[s.slug]) || 0;
       els.subjects.appendChild(
         h(

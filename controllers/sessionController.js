@@ -1,7 +1,11 @@
 const mongoose = require("mongoose");
 const { openAnswersEquivalent } = require("../helpers/openAnswerCompare");
 const { buildTestQuestionsForUser, normalizeTestVariant } = require("../helpers/testBuilder");
-const { getVariantMode } = require("../helpers/variantMode");
+const {
+  getVariantMode,
+  DEFAULT_TIMER_MINUTES,
+  MAX_TIMER_MINUTES,
+} = require("../helpers/variantMode");
 const { getMergedQuestions } = require("../helpers/questionBankLoader");
 const { normalizeSubjectSlug, subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { scoreWholeTest } = require("../services/scoringService");
@@ -22,13 +26,22 @@ const {
   normalizeHistoryString,
 } = require("../helpers/historyAnswerNormalize");
 
-const BLOCK_SECONDS = 120 * 60;
-const MAX_SESSION_HOURS = 6;
+const MAX_SESSION_HOURS = MAX_TIMER_MINUTES / 60;
 const MAX_SESSION_MS = MAX_SESSION_HOURS * 60 * 60 * 1000;
+
+/** Час етапу береться з налаштувань варіанта (знімок у сесії — durationMinutes). */
+function sessionTimerSeconds(session) {
+  const minutes = Number(session && session.durationMinutes);
+  const safe =
+    Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_TIMER_MINUTES
+      ? minutes
+      : DEFAULT_TIMER_MINUTES;
+  return safe * 60;
+}
 
 function block1DeadlineMs(session) {
   if (session.block1EndsAt) return new Date(session.block1EndsAt).getTime();
-  if (session.startedAt) return new Date(session.startedAt).getTime() + BLOCK_SECONDS * 1000;
+  if (session.startedAt) return new Date(session.startedAt).getTime() + sessionTimerSeconds(session) * 1000;
   return Date.now();
 }
 
@@ -45,7 +58,7 @@ function buildTimerForSession(session, user) {
 function buildTimerCore(session, user) {
   if (isServiceAccountUser(user)) {
     return {
-      timeLeftSeconds: 7200,
+      timeLeftSeconds: sessionTimerSeconds(session),
       timerMode: "legacy",
       phase: "single",
       timerUpdatedAt: session.timerUpdatedAt ? new Date(session.timerUpdatedAt).toISOString() : null,
@@ -806,7 +819,7 @@ exports.startSession = async (req, res) => {
       userId,
       electiveSubjectId: electiveDoc._id,
       questions: buildResult.testQuestions,
-      durationMinutes: 120,
+      durationMinutes: variantMode.timerMinutes,
       status: "active",
       // Однопредметний тест іде одним етапом: currentBlock=2 дозволяє завершити сесію без
       // перерви/коду другого етапу. Питання при цьому зберігають свій природний block у знімку.
@@ -824,10 +837,10 @@ exports.startSession = async (req, res) => {
     if (!isServiceAccountUser(user)) {
       if (singleSubjectVariant) {
         sessionFields.block1EndsAt = null;
-        sessionFields.block2EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
+        sessionFields.block2EndsAt = new Date(Date.now() + sessionTimerSeconds(sessionFields) * 1000);
         sessionFields.inBreak = false;
       } else {
-        sessionFields.block1EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
+        sessionFields.block1EndsAt = new Date(Date.now() + sessionTimerSeconds(sessionFields) * 1000);
         sessionFields.block2EndsAt = null;
         sessionFields.inBreak = false;
       }
@@ -1129,7 +1142,7 @@ exports.startBlock2 = async (req, res) => {
       });
     }
 
-    const block2EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
+    const block2EndsAt = new Date(Date.now() + sessionTimerSeconds(session) * 1000);
 
     const updated = await Session.findOneAndUpdate(
       {

@@ -126,7 +126,7 @@ Each session stores a question snapshot and answer state, which helps preserve t
 - `data/users.json` and related JSON files support local seeding and import workflows.
 - `docs/ref/` contains reference materials exposed at `/ref/`.
 - The question-bank loader assigns stable IDs in the form `<file-stem>_<number>` and caches the merged result during the process lifetime.
-- A custom variant can be switched to "single subject" mode in «Створення тестів». Such a session contains only that subject's questions from the same variant — no required subjects, no JSON-bank merge, and no substitution from another variant.
+- A custom variant can be switched to "single subject" mode in «Створення тестів». Such a session contains only that subject's questions from the same variant — no required subjects, no JSON-bank merge, and no substitution from another variant. Each variant also has its own timer duration (1–360 minutes), configured in the same dialog and snapshotted into every session.
 
 The `data/` directory is ignored by Git in this working copy. Restore or provide the required data files before starting a fresh deployment.
 

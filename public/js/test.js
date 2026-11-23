@@ -74,6 +74,7 @@ var studentId;
     sessionStarter: document.getElementById("sessionStarter"),
     testShell: document.getElementById("testShell"),
     sessionWindow1Hint: document.getElementById("sessionWindow1Hint"),
+    electiveInfoBlock: document.getElementById("electiveInfoBlock"),
     electiveRadioList: document.getElementById("electiveRadioList"),
     electiveUnavailableNote: document.getElementById("electiveUnavailableNote"),
     confirmElectiveBtn: document.getElementById("confirmElectiveBtn"),
@@ -326,8 +327,14 @@ var studentId;
     const electiveSlug = String(u.electiveSubject || "").trim().toLowerCase();
     const electiveDisplay = electiveDisplayFromSlug(electiveSlug) || "—";
     const startedAtText = new Date().toLocaleString("uk-UA");
+    const modeOn = !!u.singleSubjectMode;
+
+    // В однопредметному варіанті на стартовому екрані лишаємо лише дані учня, час і код доступу.
+    if (els.electiveInfoBlock) els.electiveInfoBlock.hidden = modeOn;
     if (els.sessionWindow1Hint) {
-      els.sessionWindow1Hint.textContent = `Варіант бланка НМТ: ${variantNum}. ПІБ: ${fullName}. Предмет за вибором: ${electiveDisplay}. Дата та час початку тесту: ${startedAtText}. Натисніть «Почати тест».`;
+      els.sessionWindow1Hint.textContent = modeOn
+        ? `ПІБ: ${fullName}. Дата та час початку тесту: ${startedAtText}.`
+        : `Варіант бланка НМТ: ${variantNum}. ПІБ: ${fullName}. Предмет за вибором: ${electiveDisplay}. Дата та час початку тесту: ${startedAtText}. Натисніть «Почати тест».`;
     }
     if (els.confirmElectiveBtn) {
       els.confirmElectiveBtn.textContent = "Почати тест";
@@ -3217,7 +3224,11 @@ var studentId;
     els.questionsContainer.innerHTML = "";
 
     if (els.topTitle) els.topTitle.textContent = "НМТ-2026";
-    if (els.blockLabel) els.blockLabel.textContent = `Блок ${currentBlock}`;
+    // Однопредметний тест — це один етап, підпис блоку не показуємо взагалі.
+    if (els.blockLabel) {
+      els.blockLabel.hidden = singleSubjectMode;
+      if (!singleSubjectMode) els.blockLabel.textContent = `Блок ${currentBlock}`;
+    }
 
     if (visibleQuestions.length && isEnglishSubject(visibleQuestions[0])) {
       renderEnglishTasks(visibleQuestions);

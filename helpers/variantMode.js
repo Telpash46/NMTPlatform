@@ -17,6 +17,15 @@ function isValidSubjectSlug(slug) {
 
 const REQUIRED_SUBJECTS = ["ukr_language", "math", "history"];
 
+/** Тривалість етапу (або всього однопредметного тесту) за замовчуванням, хвилини. */
+const DEFAULT_TIMER_MINUTES = 120;
+const MIN_TIMER_MINUTES = 1;
+const MAX_TIMER_MINUTES = 360;
+
+function validTimerMinutes(n) {
+  return Number.isInteger(n) && n >= MIN_TIMER_MINUTES && n <= MAX_TIMER_MINUTES;
+}
+
 /** Варіант готовий до призначення учням: в режимі одного предмету досить питань лише з нього. */
 function isVariantReady(row) {
   if (!row) return false;
@@ -28,7 +37,7 @@ function isVariantReady(row) {
 }
 
 /**
- * @returns {{variant:number, singleSubjectMode:boolean, singleSubject:string|null, block:number|null}}
+ * @returns {{variant:number, singleSubjectMode:boolean, singleSubject:string|null, block:number|null, timerMinutes:number}}
  */
 async function getVariantMode(rawVariant) {
   const variant = normalizeVariantNumber(rawVariant);
@@ -37,23 +46,48 @@ async function getVariantMode(rawVariant) {
     singleSubjectMode: false,
     singleSubject: null,
     block: null,
+    timerMinutes: DEFAULT_TIMER_MINUTES,
   };
   const doc = await TestVariant.findOne({ number: variant })
-    .select("singleSubjectMode singleSubject")
+    .select("singleSubjectMode singleSubject timerMinutes")
     .lean();
-  if (!doc || !doc.singleSubjectMode) return base;
+  if (!doc) return base;
+
+  const configured = Number(doc.timerMinutes);
+  const timerMinutes = validTimerMinutes(configured) ? configured : DEFAULT_TIMER_MINUTES;
+  base.timerMinutes = timerMinutes;
+  if (!doc.singleSubjectMode) return base;
 
   const slug = String(doc.singleSubject || "").trim();
   if (!isValidSubjectSlug(slug)) {
     // Некоректно налаштований варіант не повинен ламати збірку — працюємо як звичайний.
-    return base;
+    return { ...base, singleSubjectMode: false, singleSubject: null, block: null };
   }
   return {
     variant,
     singleSubjectMode: true,
     singleSubject: slug,
     block: blockForSubject(slug),
+    timerMinutes,
   };
+}
+
+/** Час таймера для варіанта: окреме поле в конструкторі тестів. */
+function parseTimerMinutes(body, current) {
+  const raw = body && body.timerMinutes;
+  if (raw === undefined || raw === null || raw === "") {
+    const configured = Number(current && current.timerMinutes);
+    return {
+      timerMinutes: validTimerMinutes(configured) ? configured : DEFAULT_TIMER_MINUTES,
+    };
+  }
+  const n = Number(raw);
+  if (!validTimerMinutes(n)) {
+    return {
+      error: `Час тесту має бути цілим числом від ${MIN_TIMER_MINUTES} до ${MAX_TIMER_MINUTES} хвилин`,
+    };
+  }
+  return { timerMinutes: n };
 }
 
 /** Нормалізація тіла запиту для створення/оновлення варіанта. */
@@ -91,9 +125,13 @@ function parseVariantMode(body, current) {
 
 module.exports = {
   REQUIRED_SUBJECTS,
+  DEFAULT_TIMER_MINUTES,
+  MIN_TIMER_MINUTES,
+  MAX_TIMER_MINUTES,
   blockForSubject,
   isValidSubjectSlug,
   isVariantReady,
   getVariantMode,
   parseVariantMode,
+  parseTimerMinutes,
 };

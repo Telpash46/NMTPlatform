@@ -7,7 +7,13 @@ const Question = require("../models/Question");
 const TestVariant = require("../models/TestVariant");
 const { SUBJECT_SLUG_TO_DISPLAY, subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { getStudentVariant } = require("../helpers/examAccess");
-const { getVariantMode, parseVariantMode, isVariantReady } = require("../helpers/variantMode");
+const {
+  getVariantMode,
+  parseVariantMode,
+  parseTimerMinutes,
+  isVariantReady,
+  DEFAULT_TIMER_MINUTES,
+} = require("../helpers/variantMode");
 const {
   BUILTIN_VARIANTS,
   MAX_VARIANT_NUMBER,
@@ -265,8 +271,9 @@ exports.listVariants = async (_req, res) => {
       if (!byVariant.has(v)) byVariant.set(v, {});
       byVariant.get(v)[c._id.subject] = c.n;
     });
-    const row = (number, title, description, builtin, mode = {}) => {
+    const row = (number, title, description, builtin, mode = {}, timerMinutes = DEFAULT_TIMER_MINUTES) => {
       const subjectCounts = byVariant.get(number) || {};
+      const configuredTimer = Number(timerMinutes);
       const result = {
         number,
         title,
@@ -278,13 +285,17 @@ exports.listVariants = async (_req, res) => {
         singleSubjectMode: !!mode.singleSubjectMode,
         singleSubject: mode.singleSubject || "",
         singleSubjectName: mode.singleSubject ? subjectSlugToDisplay(mode.singleSubject) : "",
+        timerMinutes:
+          Number.isInteger(configuredTimer) && configuredTimer >= 1 && configuredTimer <= 360
+            ? configuredTimer
+            : DEFAULT_TIMER_MINUTES,
       };
       result.ready = isVariantReady(result);
       return result;
     };
     const variants = [
       ...BUILTIN_VARIANTS.map((n) => row(n, BUILTIN_TITLES[n] || "", "", true)),
-      ...custom.map((v) => row(v.number, v.title || "", v.description, false, v)),
+      ...custom.map((v) => row(v.number, v.title || "", v.description, false, v, v.timerMinutes)),
     ];
     res.json({
       success: true,
@@ -310,6 +321,8 @@ exports.createVariant = async (req, res) => {
 
     const mode = parseVariantMode(body, null);
     if (mode.error) return fail(res, 400, mode.error);
+    const timer = parseTimerMinutes(body, null);
+    if (timer.error) return fail(res, 400, timer.error);
 
     const last = await TestVariant.findOne().sort({ number: -1 }).select("number").lean();
     const number = Math.max(Math.max(...BUILTIN_VARIANTS), last ? last.number : 0) + 1;
@@ -321,6 +334,7 @@ exports.createVariant = async (req, res) => {
       description,
       singleSubjectMode: mode.singleSubjectMode,
       singleSubject: mode.singleSubject,
+      timerMinutes: timer.timerMinutes,
     });
 
     let copied = 0;
@@ -358,6 +372,7 @@ exports.createVariant = async (req, res) => {
         description,
         singleSubjectMode: mode.singleSubjectMode,
         singleSubject: mode.singleSubject,
+        timerMinutes: timer.timerMinutes,
       },
       copied,
     });
@@ -374,16 +389,19 @@ exports.updateVariant = async (req, res) => {
     if (number == null) return;
     const body = req.body || {};
     const current = await TestVariant.findOne({ number })
-      .select("title description singleSubjectMode singleSubject")
+      .select("title description singleSubjectMode singleSubject timerMinutes")
       .lean();
     const mode = parseVariantMode(body, current);
     if (mode.error) return fail(res, 400, mode.error);
+    const timer = parseTimerMinutes(body, current);
+    if (timer.error) return fail(res, 400, timer.error);
 
     const set = {};
     if (body.title !== undefined) set.title = str(body.title, 120).trim();
     if (body.description !== undefined) set.description = str(body.description, 500).trim();
     set.singleSubjectMode = mode.singleSubjectMode;
     set.singleSubject = mode.singleSubject;
+    set.timerMinutes = timer.timerMinutes;
     const doc = await TestVariant.findOneAndUpdate({ number }, { $set: set }, { new: true }).lean();
     res.json({
       success: true,
@@ -393,6 +411,7 @@ exports.updateVariant = async (req, res) => {
         description: doc.description,
         singleSubjectMode: !!doc.singleSubjectMode,
         singleSubject: doc.singleSubject || "",
+        timerMinutes: timer.timerMinutes,
       },
     });
   } catch (err) {

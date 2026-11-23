@@ -10,6 +10,13 @@ const testVariantSchema = new mongoose.Schema(
     singleSubjectMode: { type: Boolean, default: false },
     /** Slug предмета для однопредметного режиму (будь-який зі списку предметів). */
     singleSubject: { type: String, default: "", trim: true },
+    /** Тривалість етапу (або всього однопредметного тесту) у хвилинах. */
+    timerMinutes: {
+      type: Number,
+      default: 120,
+      min: 1,
+      max: 360,
+    },
   },
   { timestamps: true, versionKey: false, collection: "testvariants" }
 );

@@ -885,7 +885,7 @@ exports.getAdminActiveSessions = async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
     const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
     let activeQuery = Session.find(activeFilter)
-      .select("userId status currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
+      .select("userId status currentBlock inBreak startedAt durationMinutes block1EndsAt block2EndsAt pausedAt computerNumber answers questions.id questions.questionNumber questions.type questions.subject questions.questionText questions.question questions.correct questions.correctAnswer questions.task questions.scoring questions.maxPoints questions.points questions.weight")
       .populate("userId", "login surname name class electiveSubject")
       .sort({ startedAt: -1, _id: -1 })
       .allowDiskUse(true);
@@ -1044,7 +1044,7 @@ exports.adminPauseActiveSession = async (req, res) => {
       return res.status(400).json({ success: false, message: "Некоректний sessionId" });
     }
     const session = await Session.findById(sessionId)
-      .select("status isFinished currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt computerNumber")
+      .select("status isFinished currentBlock inBreak startedAt durationMinutes block1EndsAt block2EndsAt pausedAt computerNumber")
       .lean();
     if (!session) return res.status(404).json({ success: false, message: "Сесію не знайдено" });
     if (session.isFinished || session.status === "finished") {
@@ -2230,7 +2230,6 @@ exports.getExamStatusPublic = async (_req, res) => {
   }
 };
 
-const TIMER_BLOCK_SECONDS = 120 * 60;
 const TIMER_MAX_SECONDS = 12 * 3600;
 
 /** Момент завершення поточного етапу сесії (мс) або null, якщо відлік зараз не йде (перерва, етап не розпочато). */
@@ -2239,7 +2238,8 @@ function sessionBlockDeadlineMs(session) {
   const block = Number(session.currentBlock);
   if (block === 1) {
     if (session.block1EndsAt) return new Date(session.block1EndsAt).getTime();
-    return session.startedAt ? new Date(session.startedAt).getTime() + TIMER_BLOCK_SECONDS * 1000 : null;
+    const minutes = Number(session.durationMinutes) || 120;
+    return session.startedAt ? new Date(session.startedAt).getTime() + minutes * 60 * 1000 : null;
   }
   if (block === 2) return session.block2EndsAt ? new Date(session.block2EndsAt).getTime() : null;
   return null;
@@ -2285,7 +2285,7 @@ exports.adminSetTimer = async (req, res) => {
     const hasBlock = block === 1 || block === 2;
     if (hasBlock) filter.currentBlock = block;
 
-    const sessions = await Session.find(filter).select("currentBlock inBreak startedAt block1EndsAt block2EndsAt pausedAt").lean();
+    const sessions = await Session.find(filter).select("currentBlock inBreak startedAt durationMinutes block1EndsAt block2EndsAt pausedAt").lean();
     const now = Date.now();
     const timerUpdatedAt = new Date(now);
     const ops = [];

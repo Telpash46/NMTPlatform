@@ -111,6 +111,8 @@ a {
   box-sizing: border-box;
 }
 
+.elective-picker__info[hidden] { display: none !important; }
+
 .elective-picker__intro {
   margin: 0 0 16px;
   font-size: 0.95rem;
@@ -483,6 +485,8 @@ a {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+.block-badge[hidden] { display: none !important; }
 
 /* Layout */
 
