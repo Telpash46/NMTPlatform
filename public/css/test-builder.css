@@ -368,9 +368,35 @@
 
 .tb-check { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--text); cursor: pointer; }
 
+/* --- Імпорт питань з DOCX/DOC/PDF --- */
+.tb-import-body { max-height: min(70vh, 760px); overflow-y: auto; }
+.tb-import-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tb-import-file { font-size: 0.86rem; color: var(--text-muted); overflow-wrap: anywhere; }
+
+.tb-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.tb-import-card.needs-review { border-color: var(--danger); }
+.tb-import-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tb-import-card-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.tb-import-subject { width: auto; min-width: 180px; padding: 7px 10px; font-size: 0.84rem; }
+.tb-import-stem { color: var(--text); font-size: 0.92rem; line-height: 1.45; overflow-wrap: anywhere; }
+.tb-import-reasons { color: var(--danger); font-size: 0.8rem; line-height: 1.4; }
+.tb-import-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.tb-import-option { display: flex; align-items: flex-start; gap: 8px; font-size: 0.82rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.tb-import-option .tb-key { flex: none; }
+
 @media (max-width: 640px) {
   .tb-row2,
   .tb-cols { grid-template-columns: 1fr; }
   .tb-q { flex-wrap: wrap; }
   .tb-q-actions { max-width: none; width: 100%; justify-content: flex-start; }
+  .tb-import-card-actions { margin-left: 0; width: 100%; }
 }

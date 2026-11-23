@@ -1,0 +1,140 @@
+/**
+ * Опційний розбір питань через Groq (OpenAI-сумісний Chat Completions API).
+ * Ключ ніколи не потрапляє у браузер: виклик іде лише з сервера.
+ * Якщо ключа немає або AI недоступний, контролер використовує евристичний парсер.
+ */
+
+const { normalizeImportedQuestion, UA_MARKS, EN_MARKS } = require("./questionImportParser");
+
+const DEFAULT_MODEL = "openai/gpt-oss-120b";
+const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
+const MAX_AI_TEXT_CHARS = 300_000;
+const TIMEOUT_MS = 90_000;
+
+function aiConfig() {
+  const key = String(process.env.GROQ_API_KEY || "").trim();
+  const disabled = String(process.env.QUESTION_IMPORT_AI || "").toLowerCase() === "off";
+  return {
+    available: !!key && !disabled,
+    key,
+    model: String(process.env.GROQ_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
+    baseUrl: String(process.env.GROQ_BASE_URL || DEFAULT_BASE_URL).trim() || DEFAULT_BASE_URL,
+    disabled,
+  };
+}
+
+function extractJson(content) {
+  const raw = String(content || "").trim();
+  const fenced = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const start = fenced.search(/[[{]/);
+  if (start < 0) throw new Error("AI не повернув JSON");
+  const opening = fenced[start];
+  const closing = opening === "[" ? "]" : "}";
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < fenced.length; i++) {
+    const ch = fenced[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === opening) depth += 1;
+    else if (ch === closing) {
+      depth -= 1;
+      if (depth === 0) return fenced.slice(start, i + 1);
+    }
+  }
+  return fenced.slice(start);
+}
+
+function systemPrompt(opts) {
+  const subject = opts.subject ? ` Предмет уже відомий: ${opts.subject}.` : "";
+  const marks = opts.subject === "english" ? EN_MARKS.join(", ") : UA_MARKS.join(", ");
+  return `Ти помічник адміністратора НМТ. Перетвори текст документа з тестом на структурований JSON.
+Правила:
+- Поверни ТІЛЬКИ валідний JSON: {"questions":[...]}. Без пояснень і markdown.
+- Кожне питання: {"subject","type","questionText","options","correctAnswer","unit","leftItems","rightItems","items","subQuestions","choices","textBody"}.
+- subject — один із: ukr_language, math, history, english, ukr_literature, chemistry, physics, geography, biology. Якщо в тексті є назва предмету — використай її.${subject}
+- type — single_choice, multi_select, open_numeric, matching, sequence або structured_open.
+- options/leftItems/rightItems/items — масив об'єктів {"key","text"}. Ключі ${marks}. Для matching ключі лівих рядків — 1,2,3…
+- correctAnswer: для single_choice — рядок-ключ (наприклад "Б"); для multi_select — масив ключів; для open_numeric — рядок із числом; для matching — об'єкт {"1":"А"}; для sequence — масив ключів у правильному порядку; для structured_open — об'єкт {"1":"відповідь"}.
+- Якщо правильна відповідь явно не вказана в тексті, не вигадуй її: постав correctAnswer: "" і додай "needsReview": true та "reviewReasons": ["не вказано правильну відповідь"].
+- Зберігай Ukrainian text без перекладу. Не виправляй зміст питань, лише структуруй текст.`;
+}
+
+/** @returns {{available:boolean, model?:string, questions:Array, warnings:string[], error?:string}} */
+async function parseQuestionsWithAi(text, opts = {}) {
+  const config = aiConfig();
+  if (!config.available) {
+    return { available: false, questions: [], warnings: [] };
+  }
+  const source = String(text || "").slice(0, MAX_AI_TEXT_CHARS);
+  if (!source.trim()) return { available: true, model: config.model, questions: [], warnings: [] };
+  if (String(text || "").length > MAX_AI_TEXT_CHARS) {
+    return {
+      available: true,
+      model: config.model,
+      questions: [],
+      warnings: ["Документ надто великий для ШІ — використано евристичний розбір."],
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${config.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: config.model,
+        temperature: 0,
+        max_completion_tokens: 32_000,
+        messages: [
+          { role: "system", content: systemPrompt(opts) },
+          { role: "user", content: `Текст документа:\n\n${source}` },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`Groq ${res.status}: ${detail.slice(0, 300)}`);
+    }
+    const payload = await res.json();
+    const content = payload && payload.choices && payload.choices[0] && payload.choices[0].message
+      ? payload.choices[0].message.content
+      : "";
+    const parsed = JSON.parse(extractJson(content));
+    const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.questions) ? parsed.questions : [];
+    const questions = list
+      .map((raw, i) =>
+        normalizeImportedQuestion({ ...(raw || {}), sourceNumber: Number(raw && raw.sourceNumber) || i + 1 }, opts)
+      )
+      .filter((q) => q.questionText);
+    return {
+      available: true,
+      model: config.model,
+      questions,
+      warnings: questions.length ? [] : ["ШІ не знайшов питань у документі."],
+    };
+  } catch (err) {
+    return {
+      available: true,
+      model: config.model,
+      questions: [],
+      warnings: [],
+      error: (err && err.message) || "Помилка запиту до Groq",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = { aiConfig, parseQuestionsWithAi, MAX_AI_TEXT_CHARS };

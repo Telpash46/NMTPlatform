@@ -3435,10 +3435,10 @@
               <div>
                 <h3 class="card-title">Варіанти тестів</h3>
                 <p class="card-desc">
-                  Створюйте власні варіанти й наповнюйте їх питаннями вручну. Готовий варіант можна призначити учням
-                  тут або в розділі «Доступ учнів». У «Налаштуваннях» варіанта можна увімкнути тумблер «Тільки один
-                  предмет» і задати власний час тесту. Такий варіант складається з питань будь-якого одного предмета —
-                  без підміни питаннями з інших варіантів.
+                  Створюйте власні варіанти й наповнюйте їх питаннями вручну або імпортуйте з DOCX/DOC/PDF: сервіс
+                  розпізнає питання, варіанти й правильні відповіді, покаже прев'ю перед збереженням. Готовий варіант
+                  можна призначити учням тут або в розділі «Доступ учнів». У «Налаштуваннях» варіанта можна увімкнути
+                  тумблер «Тільки один предмет» і задати власний час тесту.
                 </p>
               </div>
             </div>
@@ -3454,6 +3454,13 @@
               <p class="card-desc" id="tbPanelDesc"></p>
             </div>
             <div class="btn-row" style="margin-top: 0;">
+              <button type="button" id="tbImportDoc" class="btn-admin secondary" hidden>⬆ Імпорт DOCX / DOC / PDF</button>
+              <input
+                type="file"
+                id="tbImportFile"
+                accept=".docx,.doc,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/pdf"
+                hidden
+              />
               <button type="button" id="tbAddQuestion" class="btn-admin success" hidden>+ Додати питання</button>
               <button type="button" id="tbClosePanel" class="btn-admin secondary">Закрити</button>
             </div>
@@ -3464,6 +3471,7 @@
         </div>
 
         <div id="tbVariantOverlay" class="tb-overlay"></div>
+        <div id="tbImportOverlay" class="tb-overlay"></div>
         <div id="tbEditorOverlay" class="tb-overlay"></div>
       </section>
 

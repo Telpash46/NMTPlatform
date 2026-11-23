@@ -20,6 +20,12 @@ const {
   isValidVariantNumber,
   isBuiltinVariant,
 } = require("../helpers/variants");
+const { extractTextFromFile } = require("../helpers/documentTextExtractor");
+const { normalizeImportedQuestion, parseQuestionsFromText } = require("../helpers/questionImportParser");
+const { aiConfig, parseQuestionsWithAi } = require("../helpers/aiQuestionParser");
+
+/** Vercel дозволяє ~4,5 МБ тіла запиту — тримаємося того ж ліміту, що й завантаження зображень. */
+const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 
 /** Блок тесту визначається предметом: укр. мова й математика — блок 1, решта — блок 2. */
 const BLOCK1_SUBJECTS = new Set(["ukr_language", "math"]);
@@ -254,6 +260,26 @@ async function nextQuestionNumber(subject, variant) {
   return last && Number.isFinite(last.questionNumber) ? last.questionNumber + 1 : 1;
 }
 
+function decodedHeader(req, name) {
+  const raw = String((req.headers && req.headers[name]) || "");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** Контекст імпорту: однопредметний варіант жорстко обмежує предмет своїм налаштуванням. */
+async function importContext(variant) {
+  const doc = await TestVariant.findOne({ number: variant })
+    .select("singleSubjectMode singleSubject")
+    .lean();
+  return {
+    singleSubjectMode: !!doc && !!doc.singleSubjectMode,
+    subject: doc && doc.singleSubject ? String(doc.singleSubject) : "",
+  };
+}
+
 /** GET /admin/test-builder/variants — усі варіанти з кількістю питань за предметами. */
 exports.listVariants = async (_req, res) => {
   try {
@@ -485,6 +511,155 @@ exports.createQuestion = async (req, res) => {
   }
 };
 
+/**
+ * POST /admin/test-builder/import/parse — сирі байти DOCX/DOC/PDF у тілі запиту.
+ * Повертає чорновики питань для прев'ю; у БД нічого не пише.
+ */
+exports.parseImportedDocument = async (req, res) => {
+  try {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return fail(res, 400, "Файл не передано");
+    const variant = await requireEditableVariant(res, req.headers["x-variant"] || req.query.variant);
+    if (variant == null) return;
+
+    const fileName = decodedHeader(req, "x-file-name") || "document";
+    const variantContext = await importContext(variant);
+    const requestedSubject = str(decodedHeader(req, "x-subject"), 40).trim();
+    const context = {
+      singleSubjectMode: variantContext.singleSubjectMode,
+      subject: variantContext.singleSubjectMode
+        ? variantContext.subject
+        : requestedSubject || variantContext.subject,
+    };
+
+    const extracted = extractTextFromFile(buf, fileName);
+    if (!extracted.text || extracted.text.trim().length < 10) {
+      return fail(res, 400, extracted.warning || "Не вдалося витягти текст із файлу");
+    }
+
+    const warnings = [];
+    if (extracted.warning) warnings.push(extracted.warning);
+
+    const ai = aiConfig();
+    const useAi = String(req.headers["x-use-ai"] == null ? "true" : req.headers["x-use-ai"]).toLowerCase() !== "false";
+    let engine = "heuristic";
+    let questions = [];
+    if (ai.available && !useAi) {
+      warnings.push("ШІ вимкнено для цього запиту — використано евристичний розбір.");
+    } else if (ai.available) {
+      const result = await parseQuestionsWithAi(extracted.text, context);
+      if (result.error) warnings.push(`ШІ недоступний: ${result.error}. Використано евристичний розбір.`);
+      if (result.warnings && result.warnings.length) warnings.push(...result.warnings);
+      if (result.questions && result.questions.length) {
+        questions = result.questions;
+        engine = "groq";
+      }
+    } else {
+      warnings.push("GROQ_API_KEY не задано — використано евристичний розбір. Текст можна відредагувати в прев'ю.");
+    }
+
+    if (questions.length === 0) {
+      const fallback = parseQuestionsFromText(extracted.text, context);
+      questions = fallback.questions;
+      if (fallback.warnings && fallback.warnings.length) warnings.push(...fallback.warnings);
+    }
+
+    questions.forEach((q, i) => {
+      if (variantContext.singleSubjectMode) q.subject = variantContext.subject;
+      if (!q.sourceNumber) q.sourceNumber = i + 1;
+    });
+
+    return res.json({
+      success: true,
+      engine,
+      aiAvailable: ai.available,
+      aiModel: ai.available ? ai.model : null,
+      fileName,
+      textChars: extracted.text.length,
+      extractMethod: extracted.method || null,
+      questions,
+      warnings: [...new Set(warnings)],
+    });
+  } catch (err) {
+    console.error("[testBuilder.parseImportedDocument]", err);
+    return fail(res, 500, (err && err.message) || "Не вдалося розібрати файл");
+  }
+};
+
+/**
+ * POST /admin/test-builder/import/questions — пакетний імпорт відредагованого прев'ю.
+ * Body: { variant, defaultSubject, fileName, questions: [...] }.
+ */
+exports.importQuestions = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const variant = await requireEditableVariant(res, body.variant);
+    if (variant == null) return;
+
+    const list = Array.isArray(body.questions) ? body.questions : [];
+    if (list.length === 0) return fail(res, 400, "Немає питань для імпорту");
+    if (list.length > 100) return fail(res, 400, "За один раз можна імпортувати не більше 100 питань");
+
+    const variantContext = await importContext(variant);
+    const context = {
+      singleSubjectMode: variantContext.singleSubjectMode,
+      subject: variantContext.singleSubjectMode
+        ? variantContext.subject
+        : str(body.defaultSubject, 40).trim() || variantContext.subject,
+    };
+    if (!context.subject) return fail(res, 400, "Вкажіть предмет для імпортованих питань");
+
+    const prepared = [];
+    for (let i = 0; i < list.length; i++) {
+      const draft = normalizeImportedQuestion(list[i], context);
+      const built = buildQuestionFields(draft);
+      if (built.error) {
+        return fail(res, 400, `Питання ${draft.sourceNumber || i + 1}: ${built.error}`);
+      }
+      prepared.push({ fields: built.fields, subject: draft.subject, sourceNumber: draft.sourceNumber || i + 1 });
+    }
+
+    const nextBySubject = new Map();
+    for (const item of prepared) {
+      if (!nextBySubject.has(item.subject)) {
+        nextBySubject.set(item.subject, await nextQuestionNumber(item.subject, variant));
+      }
+    }
+
+    const fileName = str(body.fileName, 200).trim() || "admin-import";
+    const docs = prepared.map((item) => {
+      const number = nextBySubject.get(item.subject);
+      nextBySubject.set(item.subject, number + 1);
+      return {
+        ...item.fields,
+        id: newQuestionId(item.subject, variant),
+        subject: item.subject,
+        variant,
+        block: blockForSubject(item.subject),
+        questionNumber: number,
+        source: { file: `admin-import: ${fileName}`, variant: String(variant) },
+      };
+    });
+
+    const createdIds = [];
+    try {
+      for (const doc of docs) {
+        const created = new Question(doc);
+        await created.save();
+        createdIds.push(created._id);
+      }
+    } catch (err) {
+      if (createdIds.length) await Question.deleteMany({ _id: { $in: createdIds } });
+      throw err;
+    }
+
+    return res.json({ success: true, imported: docs.length, fileName });
+  } catch (err) {
+    console.error("[testBuilder.importQuestions]", err);
+    return fail(res, err && err.name === "ValidationError" ? 400 : 500, (err && err.message) || "Не вдалося імпортувати питання");
+  }
+};
+
 /** PUT /admin/test-builder/questions/:id — :id це _id документа */
 exports.updateQuestion = async (req, res) => {
   try {
@@ -578,3 +753,5 @@ exports.reorderQuestions = async (req, res) => {
     fail(res, 500, "Не вдалося змінити порядок");
   }
 };
+
+exports.MAX_IMPORT_BYTES = MAX_IMPORT_BYTES;

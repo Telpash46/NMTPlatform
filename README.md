@@ -117,6 +117,8 @@ Each session stores a question snapshot and answer state, which helps preserve t
 | `GET` | `/admin/exam-settings` | Read exam settings |
 | `POST` | `/admin/exam-settings` | Update exam settings |
 | `POST` | `/admin/set-timer` | Adjust an active timer |
+| `POST` | `/admin/test-builder/import/parse` | Parse an uploaded DOCX/DOC/PDF into question drafts (no DB writes) |
+| `POST` | `/admin/test-builder/import/questions` | Save reviewed question drafts into a custom variant |
 
 ## Question Banks and Data
 
@@ -127,6 +129,7 @@ Each session stores a question snapshot and answer state, which helps preserve t
 - `docs/ref/` contains reference materials exposed at `/ref/`.
 - The question-bank loader assigns stable IDs in the form `<file-stem>_<number>` and caches the merged result during the process lifetime.
 - A custom variant can be switched to "single subject" mode in «Створення тестів». Such a session contains only that subject's questions from the same variant — no required subjects, no JSON-bank merge, and no substitution from another variant. Each variant also has its own timer duration (1–360 minutes), configured in the same dialog and snapshotted into every session.
+- A custom variant can also be filled from a `.docx`, `.doc`, or `.pdf` file via **«Імпорт DOCX / DOC / PDF»** in the variant panel. Text is extracted on the server; if `GROQ_API_KEY` is configured, Groq parses questions/options/correct answers, otherwise a heuristic parser is used. The result is shown in an editable preview before the **Імпорт** button writes questions into the variant. Set `QUESTION_IMPORT_AI=off` to force heuristic parsing. PDF extraction uses `pdftotext` when available, with a stream-level fallback; `.doc` uses `antiword`/`catdoc`/LibreOffice when available.
 
 The `data/` directory is ignored by Git in this working copy. Restore or provide the required data files before starting a fresh deployment.
 

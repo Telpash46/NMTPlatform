@@ -39,6 +39,8 @@
     subject: null,
     questions: [],
     editable: false,
+    importDrafts: [],
+    importMeta: null,
   };
 
   const els = {
@@ -49,9 +51,12 @@
     panelDesc: document.getElementById("tbPanelDesc"),
     panelNote: document.getElementById("tbPanelNote"),
     subjects: document.getElementById("tbSubjects"),
+    importBtn: document.getElementById("tbImportDoc"),
+    importFile: document.getElementById("tbImportFile"),
     addBtn: document.getElementById("tbAddQuestion"),
     list: document.getElementById("tbQuestions"),
     variantOverlay: document.getElementById("tbVariantOverlay"),
+    importOverlay: document.getElementById("tbImportOverlay"),
     editorOverlay: document.getElementById("tbEditorOverlay"),
   };
 
@@ -110,6 +115,34 @@
     }
     if (!res.ok || !data || data.success === false) {
       throw new Error((data && data.message) || "Помилка завантаження (" + res.status + ")");
+    }
+    return data;
+  }
+
+  /** Завантаження документа як сирих байтів (такий самий підхід, як для зображень). */
+  async function parseDocument(file) {
+    if (!file) throw new Error("Файл не вибрано");
+    if (file.size > 4 * 1024 * 1024) throw new Error("Файл завеликий (максимум 4 МБ)");
+    const res = await fetch("/admin/test-builder/import/parse", {
+      method: "POST",
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        "X-File-Name": encodeURIComponent(file.name || ""),
+        "X-Variant": String(state.openVariant || ""),
+        "X-Subject": encodeURIComponent(state.subject || ""),
+        "X-Use-AI": "true",
+      },
+      body: file,
+      cache: "no-store",
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      /* не JSON */
+    }
+    if (!res.ok || !data || data.success === false) {
+      throw new Error((data && data.message) || "Помилка розбору файлу (" + res.status + ")");
     }
     return data;
   }
@@ -482,6 +515,7 @@
   function closePanel() {
     state.openVariant = null;
     els.panel.hidden = true;
+    closeImportPreview();
     renderVariants();
   }
 
@@ -626,6 +660,7 @@
 
   function renderQuestions() {
     els.addBtn.hidden = !state.editable;
+    if (els.importBtn) els.importBtn.hidden = !state.editable;
     els.list.textContent = "";
     if (state.questions.length === 0) {
       els.list.appendChild(
@@ -789,8 +824,9 @@
   }
 
   /** Збирає тіло запиту: позначки рядків призначаються за порядком (те, що побачить учень). */
-  function buildPayload() {
-    const marks = marksFor(state.subject);
+  function buildPayloadFrom(source, subject) {
+    const ed = source;
+    const marks = marksFor(subject);
     const item = (r, key) => {
       const o = { key, text: r.text.trim() };
       if (r.image && r.image.trim()) o.image = r.image.trim();
@@ -854,6 +890,10 @@
         .map((s, i) => ({ key: String(i + 1), question: s.question.trim(), correctAnswer: s.correctAnswer.trim() }));
     }
     return body;
+  }
+
+  function buildPayload() {
+    return buildPayloadFrom(ed, state.subject);
   }
 
   function field(label, control, hint) {
@@ -1150,7 +1190,8 @@
     ].forEach((node) => node && editorBody.appendChild(node));
   }
 
-  function openEditor(q) {
+  /** preview — якщо питання ще не збережене: зберегти зміни лише в чорновику прев'ю. */
+  function openEditor(q, preview) {
     ed = editorStateFrom(q || null);
     const overlay = els.editorOverlay;
     overlay.textContent = "";
@@ -1167,7 +1208,16 @@
       save.disabled = true;
       error.textContent = "";
       try {
-        const body = buildPayload();
+        const body = preview ? buildPayloadFrom(ed, q.subject || state.subject) : buildPayload();
+        if (preview) {
+          Object.assign(q, body);
+          q.subject = q.subject || state.subject;
+          q.needsReview = false;
+          q.reviewReasons = [];
+          close();
+          preview.onSave();
+          return;
+        }
         if (ed.id) {
           await api("PUT", "/admin/test-builder/questions/" + ed.id, body);
         } else {
@@ -1189,7 +1239,16 @@
     overlay.appendChild(
       h("div", { class: "tb-dialog", role: "dialog", "aria-modal": "true" }, [
         h("div", { class: "tb-dialog-head" }, [
-          h("h3", { text: (q ? "Редагування питання" : "Нове питання") + " · " + subjectName(state.subject) }),
+          h("h3", {
+            text:
+              (preview
+                ? "Редагування імпортованого питання"
+                : q
+                  ? "Редагування питання"
+                  : "Нове питання") +
+              " · " +
+              subjectName(q && q.subject ? q.subject : state.subject),
+          }),
           h("button", { type: "button", class: "tb-icon-btn", text: "✕", "aria-label": "Закрити", onclick: close }),
         ]),
         editorBody,
@@ -1205,9 +1264,253 @@
     overlay.scrollTop = 0;
   }
 
+  /* ---------- імпорт з DOCX / DOC / PDF ---------- */
+
+  function closeImportPreview() {
+    els.importOverlay.classList.remove("open");
+    els.importOverlay.textContent = "";
+    state.importDrafts = [];
+    state.importMeta = null;
+  }
+
+  function showImportLoading(fileName) {
+    els.importOverlay.textContent = "";
+    els.importOverlay.appendChild(
+      h("div", { class: "tb-dialog narrow", role: "dialog", "aria-modal": "true" }, [
+        h("div", { class: "tb-dialog-head" }, [h("h3", { text: "Розбір документа" })]),
+        h("div", { class: "tb-dialog-body" }, [
+          h("p", { class: "tb-hint", text: "Читаємо файл і визначаємо питання, варіанти та правильні відповіді…" }),
+          h("p", {
+            class: "tb-hint",
+            text: "Якщо на сервері налаштовано GROQ_API_KEY, текст документа надсилається до Groq для розпізнавання.",
+          }),
+          h("p", { class: "tb-import-file", text: fileName }),
+        ]),
+      ])
+    );
+    els.importOverlay.classList.add("open");
+  }
+
+  function remapDraftSubject(draft, newSubject) {
+    const oldSubject = draft.subject || state.subject;
+    if (oldSubject === newSubject) return;
+    const oldMarks = marksFor(oldSubject);
+    const newMarks = marksFor(newSubject);
+    const map = {};
+    oldMarks.forEach((key, i) => {
+      map[key] = newMarks[i] || key;
+    });
+    const remap = (value) => {
+      if (Array.isArray(value)) return value.map(remap);
+      if (value && typeof value === "object") {
+        const out = {};
+        Object.entries(value).forEach(([k, v]) => {
+          out[k] = remap(v);
+        });
+        return out;
+      }
+      return Object.prototype.hasOwnProperty.call(map, String(value)) ? map[String(value)] : value;
+    };
+    ["options", "rightItems", "items"].forEach((key) => {
+      if (Array.isArray(draft[key])) {
+        draft[key] = draft[key].map((row, i) => ({ ...row, key: newMarks[i] || row.key }));
+      }
+    });
+    if (draft.type === "sequence") {
+      draft.correctAnswer = remap(draft.correctAnswer);
+    } else if (draft.type === "matching") {
+      const ca = draft.correctAnswer && typeof draft.correctAnswer === "object" ? draft.correctAnswer : {};
+      draft.correctAnswer = Object.fromEntries(Object.entries(ca).map(([k, v]) => [k, remap(v)]));
+    } else {
+      draft.correctAnswer = remap(draft.correctAnswer);
+    }
+    draft.subject = newSubject;
+  }
+
+  function renderImportPreview() {
+    const meta = state.importMeta || {};
+    const overlay = els.importOverlay;
+    overlay.textContent = "";
+
+    const body = h("div", { class: "tb-dialog-body tb-import-body" });
+    const engineText =
+      meta.engine === "groq"
+        ? `ШІ (${meta.aiModel || "Groq"})`
+        : meta.aiAvailable === false
+          ? "евристика (GROQ_API_KEY не задано)"
+          : "евристика";
+
+    body.appendChild(
+      h("div", { class: "tb-import-summary" }, [
+        h("span", { class: "tb-badge accent", text: "Знайдено: " + state.importDrafts.length }),
+        h("span", { class: "tb-badge", text: "Розбір: " + engineText }),
+        meta.fileName ? h("span", { class: "tb-badge", text: cut(meta.fileName, 50) }) : null,
+      ])
+    );
+    body.appendChild(
+      h("p", {
+        class: "tb-hint",
+        text:
+          "Перевірте розпізнані питання. Натисніть «Редагувати», щоб виправити умову, варіанти або правильну відповідь. Після імпорту питання потраплять у поточний предмет варіанта.",
+      })
+    );
+    (meta.warnings || []).forEach((warning) => {
+      body.appendChild(h("div", { class: "tb-note warn", text: warning }));
+    });
+
+    if (state.importDrafts.length === 0) {
+      body.appendChild(h("div", { class: "tb-empty", text: "Питання не знайдено. Спробуйте інший файл або додайте питання вручну." }));
+    }
+
+    state.importDrafts.forEach((draft, i) => {
+      const singleMode = !!(variantByNumber(state.openVariant) || {}).singleSubjectMode;
+      const subjectSelect = h(
+        "select",
+        { class: "tb-select tb-import-subject", disabled: singleMode },
+        state.subjects.map((s) =>
+          h("option", { value: s.slug, text: s.name, selected: draft.subject === s.slug })
+        )
+      );
+      subjectSelect.addEventListener("change", () => {
+        remapDraftSubject(draft, subjectSelect.value);
+        renderImportPreview();
+      });
+
+      const editBtn = h("button", {
+        type: "button",
+        class: "btn-admin small secondary",
+        text: "✎ Редагувати",
+        disabled: draft.type === "cloze_matching",
+        title: draft.type === "cloze_matching" ? "Цей тип не редагується у формі" : "",
+        onclick: () => openEditor(draft, { onSave: renderImportPreview }),
+      });
+      const removeBtn = h("button", {
+        type: "button",
+        class: "btn-admin small secondary",
+        text: "Видалити",
+        onclick: () => {
+          state.importDrafts.splice(i, 1);
+          renderImportPreview();
+        },
+      });
+
+      const badges = h("div", { class: "tb-q-meta" }, [
+        h("span", { class: "tb-badge accent", text: TYPE_NAMES[draft.type] || draft.type }),
+        h("span", { class: "tb-q-answer" }, ["Відповідь: ", h("b", { text: cut(answerSummary(draft), 140) || "—" })]),
+        draft.needsReview ? h("span", { class: "tb-badge warn", text: "перевірити" }) : null,
+      ]);
+
+      const options = (draft.options || []).map((o, oi) =>
+        h("div", { class: "tb-import-option" }, [
+          h("span", { class: "tb-key", text: o.key || marksFor(draft.subject)[oi] || String(oi + 1) }),
+          h("span", { text: cut(o.text, 200) }),
+        ])
+      );
+
+      const card = h("div", { class: "tb-import-card" + (draft.needsReview ? " needs-review" : "") }, [
+        h("div", { class: "tb-import-card-head" }, [
+          h("span", { class: "tb-q-num", text: String(draft.sourceNumber || i + 1) }),
+          singleMode ? h("span", { class: "tb-badge", text: subjectName(draft.subject) }) : subjectSelect,
+          h("div", { class: "tb-import-card-actions" }, [editBtn, removeBtn]),
+        ]),
+        h("div", { class: "tb-import-stem", text: cut(draft.questionText, 700) || "(порожня умова)" }),
+        badges,
+        (draft.reviewReasons || []).length
+          ? h("div", { class: "tb-import-reasons", text: draft.reviewReasons.join("; ") })
+          : null,
+        options.length ? h("div", { class: "tb-import-options" }, options) : null,
+      ]);
+      body.appendChild(card);
+    });
+
+    const cancel = h("button", {
+      type: "button",
+      class: "btn-admin secondary",
+      text: "Скасувати",
+      onclick: closeImportPreview,
+    });
+    const commit = h("button", {
+      type: "button",
+      class: "btn-admin success",
+      text: `Імпортувати (${state.importDrafts.length})`,
+      disabled: state.importDrafts.length === 0,
+    });
+    const error = h("div", { class: "tb-error", role: "alert" });
+
+    commit.addEventListener("click", async () => {
+      commit.disabled = true;
+      error.textContent = "";
+      try {
+        const questions = state.importDrafts.map((draft, i) => {
+          const subject = draft.subject || state.subject;
+          if (draft.type === "cloze_matching") {
+            return {
+              type: "cloze_matching",
+              subject,
+              questionText: draft.questionText,
+              textBody: draft.textBody || "",
+              choices: draft.choices || [],
+              correctAnswer: draft.correctAnswer || {},
+              sourceNumber: draft.sourceNumber || i + 1,
+            };
+          }
+          const payload = buildPayloadFrom(editorStateFrom(draft), subject);
+          return { ...payload, subject, sourceNumber: draft.sourceNumber || i + 1 };
+        });
+        const result = await api("POST", "/admin/test-builder/import/questions", {
+          variant: state.openVariant,
+          defaultSubject: state.subject,
+          fileName: meta.fileName || "document",
+          questions,
+        });
+        closeImportPreview();
+        await afterQuestionsChanged();
+        window.alert(`Імпортовано питань: ${result.imported}`);
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        commit.disabled = false;
+      }
+    });
+
+    overlay.appendChild(
+      h("div", { class: "tb-dialog", role: "dialog", "aria-modal": "true" }, [
+        h("div", { class: "tb-dialog-head" }, [
+          h("h3", { text: "Прев'ю імпорту · Варіант " + state.openVariant }),
+          h("button", { type: "button", class: "tb-icon-btn", text: "✕", "aria-label": "Закрити", onclick: closeImportPreview }),
+        ]),
+        body,
+        h("div", { class: "tb-dialog-foot" }, [error, cancel, commit]),
+      ])
+    );
+    overlay.classList.add("open");
+    overlay.scrollTop = 0;
+  }
+
+  async function handleDocumentImport(file) {
+    if (!file) return;
+    if (!state.editable || state.openVariant == null) return;
+    showImportLoading(file.name || "document");
+    try {
+      const data = await parseDocument(file);
+      state.importMeta = data;
+      state.importDrafts = Array.isArray(data.questions) ? data.questions : [];
+      renderImportPreview();
+    } catch (e) {
+      closeImportPreview();
+      window.alert(e.message);
+    } finally {
+      if (els.importFile) els.importFile.value = "";
+    }
+  }
+
   /* ---------- запуск ---------- */
   els.newBtn.addEventListener("click", () => openVariantDialog({}));
   els.addBtn.addEventListener("click", () => openEditor(null));
+  if (els.importBtn && els.importFile) {
+    els.importBtn.addEventListener("click", () => els.importFile.click());
+    els.importFile.addEventListener("change", () => handleDocumentImport(els.importFile.files && els.importFile.files[0]));
+  }
   document.getElementById("tbClosePanel").addEventListener("click", closePanel);
 
   /** admin.js викликає це, коли відкривають розділ. */

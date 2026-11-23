@@ -152,6 +152,24 @@ router.post(
   express.raw({ type: "image/*", limit: imageUpload.MAX_IMAGE_BYTES }),
   imageUpload.uploadImage
 );
+router.post(
+  "/admin/test-builder/import/parse",
+  can("tests"),
+  express.raw({
+    type: [
+      "application/pdf",
+      "application/msword",
+      "application/vnd.ms-word",
+      "application/x-msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/octet-stream",
+      "text/plain",
+    ],
+    limit: testBuilder.MAX_IMPORT_BYTES,
+  }),
+  testBuilder.parseImportedDocument
+);
+router.post("/admin/test-builder/import/questions", can("tests"), testBuilder.importQuestions);
 router.get("/admin/test-builder/questions", can("tests"), testBuilder.listQuestions);
 router.post("/admin/test-builder/questions", can("tests"), testBuilder.createQuestion);
 router.post("/admin/test-builder/questions/reorder", can("tests"), testBuilder.reorderQuestions);
