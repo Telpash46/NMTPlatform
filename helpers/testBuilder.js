@@ -8,6 +8,7 @@ const Question = require("../models/Question");
 const { normalizeQuestion } = require("./normalizeQuestion");
 const { normalizeSubjectSlug } = require("./subjectSlugs");
 const { normalizeVariantNumber } = require("./variants");
+const { getVariantMode } = require("./variantMode");
 
 /** Одноразове заповнення variant=1 для документів, створених до появи поля variant. */
 let variantBackfillPromise = null;
@@ -104,15 +105,61 @@ async function loadBlock2QuestionsFromMongo(electiveSlug, testVariant) {
   };
 }
 
-async function buildTestQuestionsForUser({ electiveSubject, testVariant = 1 }) {
+async function buildTestQuestionsForUser({ electiveSubject, testVariant = 1, variantMode = null }) {
   const structure = loadTestStructure();
+  const variant = normalizeTestVariant(testVariant);
+  const mode = variantMode || (await getVariantMode(variant));
+
+  await ensureVariantsBackfilled();
+
+  /**
+   * Однопредметний варіант: беремо питання лише обраного предмета й лише цього ж варіанта.
+   * Жодних обов'язкових предметів, елективів користувача чи запасних джерел з інших варіантів/банків.
+   */
+  if (mode.singleSubjectMode) {
+    const slug = mode.singleSubject;
+    const raw = await loadSubjectByVariant(slug, mode.block, variant);
+    const questions = raw
+      .map(normalizeQuestion)
+      .filter((q) => {
+        if (isEnglishVariant1ContainerQuestion(q, variant)) return false;
+        // Контейнери англійської з банку не є завданнями — не показуємо їх і в копіях варіантів.
+        if (slug !== "english") return true;
+        const id = String(q && q.id || "").toLowerCase();
+        return id !== "english_task3" && id !== "english_task4";
+      });
+
+    return {
+      ok: true,
+      singleSubjectMode: true,
+      singleSubject: slug,
+      singleSubjectBlock: mode.block,
+      testVariant: variant,
+      structure,
+      selectedSubjects: {
+        block1: mode.block === 1 ? [slug] : [],
+        block2Required: [],
+        block2Elective: mode.block === 2 ? slug : null,
+      },
+      blockStats: {
+        block1: mode.block === 1 ? questions.length : 0,
+        block2: mode.block === 2 ? questions.length : 0,
+      },
+      block1UkrCount: slug === "ukr_language" ? questions.length : 0,
+      block1MathCount: slug === "math" ? questions.length : 0,
+      block2HistoryCount: slug === "history" ? questions.length : 0,
+      block2SelectedCount: mode.block === 2 ? questions.length : 0,
+      testQuestions: questions,
+    };
+  }
+
   const allowedElectives = Array.isArray(structure.block2Electives) ? structure.block2Electives : [];
   const electiveSlug = normalizeSubjectSlug(electiveSubject);
-  const variant = normalizeTestVariant(testVariant);
 
   if (!electiveSlug || !allowedElectives.includes(electiveSlug)) {
     return {
       ok: false,
+      singleSubjectMode: false,
       message:
         "Необхідно обрати коректний предмет на вибір: Англійська мова, Фізика, Хімія, Українська література або Географія.",
       testQuestions: [],
@@ -124,8 +171,6 @@ async function buildTestQuestionsForUser({ electiveSubject, testVariant = 1 }) {
       block2SelectedCount: 0,
     };
   }
-
-  await ensureVariantsBackfilled();
 
   const block1Subjects = Array.isArray(structure.block1) ? structure.block1 : [];
   const block2RequiredSubjects = Array.isArray(structure.block2Required) ? structure.block2Required : [];
@@ -148,6 +193,7 @@ async function buildTestQuestionsForUser({ electiveSubject, testVariant = 1 }) {
 
   return {
     ok: true,
+    singleSubjectMode: false,
     testVariant: variant,
     structure,
     selectedSubjects: {
@@ -171,4 +217,5 @@ module.exports = {
   buildTestQuestionsForUser,
   loadTestStructure,
   normalizeTestVariant,
+  getVariantMode,
 };

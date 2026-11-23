@@ -5,8 +5,9 @@
 const mongoose = require("mongoose");
 const Question = require("../models/Question");
 const TestVariant = require("../models/TestVariant");
-const { SUBJECT_SLUG_TO_DISPLAY } = require("../helpers/subjectSlugs");
+const { SUBJECT_SLUG_TO_DISPLAY, subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { getStudentVariant } = require("../helpers/examAccess");
+const { getVariantMode, parseVariantMode, isVariantReady } = require("../helpers/variantMode");
 const {
   BUILTIN_VARIANTS,
   MAX_VARIANT_NUMBER,
@@ -264,9 +265,9 @@ exports.listVariants = async (_req, res) => {
       if (!byVariant.has(v)) byVariant.set(v, {});
       byVariant.get(v)[c._id.subject] = c.n;
     });
-    const row = (number, title, description, builtin) => {
+    const row = (number, title, description, builtin, mode = {}) => {
       const subjectCounts = byVariant.get(number) || {};
-      return {
+      const result = {
         number,
         title,
         description: description || "",
@@ -274,11 +275,16 @@ exports.listVariants = async (_req, res) => {
         counts: subjectCounts,
         total: Object.values(subjectCounts).reduce((a, b) => a + b, 0),
         isStudentVariant: number === studentVariant,
+        singleSubjectMode: !!mode.singleSubjectMode,
+        singleSubject: mode.singleSubject || "",
+        singleSubjectName: mode.singleSubject ? subjectSlugToDisplay(mode.singleSubject) : "",
       };
+      result.ready = isVariantReady(result);
+      return result;
     };
     const variants = [
       ...BUILTIN_VARIANTS.map((n) => row(n, BUILTIN_TITLES[n] || "", "", true)),
-      ...custom.map((v) => row(v.number, v.title || "", v.description, false)),
+      ...custom.map((v) => row(v.number, v.title || "", v.description, false, v)),
     ];
     res.json({
       success: true,
@@ -302,18 +308,31 @@ exports.createVariant = async (req, res) => {
     const copyFrom = hasCopy ? Number(body.copyFrom) : null;
     if (hasCopy && !(await variantExists(copyFrom))) return fail(res, 400, "Варіант для копіювання не знайдено");
 
+    const mode = parseVariantMode(body, null);
+    if (mode.error) return fail(res, 400, mode.error);
+
     const last = await TestVariant.findOne().sort({ number: -1 }).select("number").lean();
     const number = Math.max(Math.max(...BUILTIN_VARIANTS), last ? last.number : 0) + 1;
     if (number > MAX_VARIANT_NUMBER) return fail(res, 400, "Досягнуто максимальної кількості варіантів");
 
-    const variant = await TestVariant.create({ number, title, description });
+    const variant = await TestVariant.create({
+      number,
+      title,
+      description,
+      singleSubjectMode: mode.singleSubjectMode,
+      singleSubject: mode.singleSubject,
+    });
 
     let copied = 0;
     if (hasCopy) {
-      const filter =
+      const sourceFilter =
         copyFrom === 1
           ? { $or: [{ variant: 1 }, { variant: { $exists: false } }, { variant: null }] }
           : { variant: copyFrom };
+      // В однопредметному режимі копіюємо лише обраний предмет — інші предмети не «притягуються».
+      const filter = mode.singleSubjectMode
+        ? { $and: [sourceFilter, { subject: mode.singleSubject }] }
+        : sourceFilter;
       const src = await Question.find(filter).lean();
       if (src.length > 0) {
         const docs = src.map((q) => {
@@ -331,7 +350,17 @@ exports.createVariant = async (req, res) => {
         }
       }
     }
-    res.json({ success: true, variant: { number: variant.number, title, description }, copied });
+    res.json({
+      success: true,
+      variant: {
+        number: variant.number,
+        title,
+        description,
+        singleSubjectMode: mode.singleSubjectMode,
+        singleSubject: mode.singleSubject,
+      },
+      copied,
+    });
   } catch (err) {
     console.error("[testBuilder.createVariant]", err);
     fail(res, 500, "Не вдалося створити варіант");
@@ -344,11 +373,28 @@ exports.updateVariant = async (req, res) => {
     const number = await requireEditableVariant(res, req.params.number);
     if (number == null) return;
     const body = req.body || {};
+    const current = await TestVariant.findOne({ number })
+      .select("title description singleSubjectMode singleSubject")
+      .lean();
+    const mode = parseVariantMode(body, current);
+    if (mode.error) return fail(res, 400, mode.error);
+
     const set = {};
     if (body.title !== undefined) set.title = str(body.title, 120).trim();
     if (body.description !== undefined) set.description = str(body.description, 500).trim();
+    set.singleSubjectMode = mode.singleSubjectMode;
+    set.singleSubject = mode.singleSubject;
     const doc = await TestVariant.findOneAndUpdate({ number }, { $set: set }, { new: true }).lean();
-    res.json({ success: true, variant: { number, title: doc.title, description: doc.description } });
+    res.json({
+      success: true,
+      variant: {
+        number,
+        title: doc.title,
+        description: doc.description,
+        singleSubjectMode: !!doc.singleSubjectMode,
+        singleSubject: doc.singleSubject || "",
+      },
+    });
   } catch (err) {
     console.error("[testBuilder.updateVariant]", err);
     fail(res, 500, "Не вдалося зберегти варіант");

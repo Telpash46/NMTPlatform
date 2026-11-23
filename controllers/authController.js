@@ -3,6 +3,7 @@ const User = require("../models/User");
 const { getTestingOpen, getStudentVariant } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { normalizeVariantNumber } = require("../helpers/variants");
+const { getVariantMode } = require("../helpers/variantMode");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 const adminAuth = require("../helpers/adminAuth");
 
@@ -24,6 +25,7 @@ exports.login = async (req, res) => {
     const hasRequestedVariant = variantBody !== undefined && variantBody !== null && String(variantBody).trim() !== "";
     const requestedVariant = hasRequestedVariant ? normalizeVariantNumber(variantBody) : adminVariant;
     let variant = FORCE_VARIANT_2_LOGINS.has(login) ? 2 : requestedVariant;
+    let variantMode = await getVariantMode(variant);
     const passwordText = String(password ?? "");
     if (!login) {
       return res.status(400).json({
@@ -46,6 +48,8 @@ exports.login = async (req, res) => {
           class: "",
           electiveSubject: "",
           variant,
+          singleSubjectMode: variantMode.singleSubjectMode,
+          singleSubject: variantMode.singleSubject || "",
           ...staff,
         },
       });
@@ -62,6 +66,7 @@ exports.login = async (req, res) => {
       const roleNorm = String(roleRaw).trim().toLowerCase();
       if (!FORCE_VARIANT_2_LOGINS.has(login) && !isServiceAccountUser({ login, role: roleRaw })) {
         variant = adminVariant;
+        variantMode = await getVariantMode(variant);
       }
       const computerNumber = normalizeComputerNumber(req.body.computerNumber);
       if (roleNorm === "student" && computerNumber) {
@@ -102,6 +107,8 @@ exports.login = async (req, res) => {
           electiveSubject: user.electiveSubject || "",
           role: roleRaw,
           variant,
+          singleSubjectMode: variantMode.singleSubjectMode,
+          singleSubject: variantMode.singleSubject || "",
           ...staff,
         },
       });

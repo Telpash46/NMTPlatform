@@ -31,6 +31,9 @@ const sessionSchema = new mongoose.Schema(
     currentBlock: { type: Number, required: true, default: 1 },
     /** Варіант бланка НМТ (1 — день 1, 2 — день 2). Якщо не задано — трактується як 1. */
     variant: { type: Number, default: 1, min: 1, max: 999 },
+    /** Знімок однопредметного варіанта: тільки питання цього предмета й тільки цього варіанта. */
+    singleSubjectMode: { type: Boolean, default: false },
+    singleSubject: { type: String, default: "" },
     answers: {
       type: Map,
       of: String,

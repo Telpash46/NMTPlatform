@@ -25,6 +25,21 @@ function normalizeSessionVariant(v) {
   return normalizeVariantNumber(v);
 }
 
+/** Правильні відповіді лишаються на сервері — перевірка й підрахунок балів відбуваються тут. */
+function stripAnswerKeys(list) {
+  return list.map((q) => {
+    if (!q || typeof q !== "object") return q;
+    const { correct, correctAnswer, correctAnswers, answerKey, ...rest } = q;
+    return rest;
+  });
+}
+
+/** Знімок однопредметної сесії вже зберігається в клієнтському форматі (normalizeQuestion). */
+function snapshotForResponse(session) {
+  const list = Array.isArray(session && session.questions) ? session.questions : [];
+  return list.filter((q) => q && typeof q === "object");
+}
+
 /**
  * Варіант бланка з документа сесії; якщо поле variant у сесії відсутнє/за замовчуванням 1,
  * але знімок питань зібраний з Mongo для variant 2 — підставляємо 2 (інакше JSON variant 2 не застосовується).
@@ -45,13 +60,18 @@ function resolveSessionVariant(session) {
  * Інакше стара сесія з variant:1 показувала б контент варіанту 1, навіть після входу з «Варіант 2».
  */
 function pickDisplayVariant(session, clientVariantQuery) {
+  // Власні варіанти (3+) ніколи не зливаються з JSON-банками бланків 1/2 — клієнтський
+  // variant не має права перемкнути таку сесію на інший варіант.
+  const sessionVariant = resolveSessionVariant(session);
+  if (sessionVariant > 2) return sessionVariant;
+
   const hasClient =
     clientVariantQuery !== undefined &&
     clientVariantQuery !== null &&
     String(clientVariantQuery).trim() !== "";
   if (hasClient) {
     const v = normalizeSessionVariant(clientVariantQuery);
-    const fromSession = resolveSessionVariant(session);
+    const fromSession = sessionVariant;
     if (v !== fromSession) {
       console.log(
         "[getQuestions] clientVariant=",
@@ -382,13 +402,22 @@ exports.getQuestions = async (req, res) => {
       });
     }
 
-    const session = await Session.findById(sessionId).select("questions variant").lean();
+    const session = await Session.findById(sessionId)
+      .select("questions variant singleSubjectMode singleSubject")
+      .lean();
 
     if (!session) {
       return res.status(404).json({
         success: false,
         message: "Сесію не знайдено.",
       });
+    }
+
+    // Однопредметний варіант: жодних підстановок variant з клієнта/знімка й жодного злиття з
+    // JSON-банками інших бланків. Віддаємо тільки знімок цього ж варіанта.
+    if (session.singleSubjectMode) {
+      res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.json(stripAnswerKeys(snapshotForResponse(session)));
     }
 
     const sessionVariant = pickDisplayVariant(session, req.query.clientVariant);
@@ -424,13 +453,20 @@ exports.getQuestions = async (req, res) => {
       byIdMongo = new Map(docs.map((d) => [String(d.id), d]));
     }
 
-    clearMergedQuestionBankCache();
-    const { questions: bankList } = loadMergedQuestionBank();
-    const byIdBank = new Map(bankList.map((q) => [String(q.id), q]));
-    clearVariant2QuestionBankCache();
-    const byIdBankV2 = loadVariant2QuestionBankById({ forceReload: true });
-
     const isCustomVariant = sessionVariant > 2;
+    // Власні варіанти (3+) не зливаються з JSON-банками — навіть не завантажуємо їх,
+    // щоб питання з інших бланків не могли потрапити у відповідь.
+    let byIdBank = new Map();
+    if (!isCustomVariant) {
+      clearMergedQuestionBankCache();
+      const { questions: bankList } = loadMergedQuestionBank();
+      byIdBank = new Map(bankList.map((q) => [String(q.id), q]));
+    }
+    let byIdBankV2 = new Map();
+    if (sessionVariant === 2) {
+      clearVariant2QuestionBankCache();
+      byIdBankV2 = loadVariant2QuestionBankById({ forceReload: true });
+    }
     const out = ids.map((id) => {
       const bankAlias = sessionVariant === 2 ? variant2BankLookupId(id) : id;
       const bankQ =
@@ -510,13 +546,7 @@ exports.getQuestions = async (req, res) => {
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
     // правильні відповіді лишаються на сервері — перевірка й підрахунок балів відбуваються тут
-    return res.json(
-      merged.map((q) => {
-        if (!q || typeof q !== "object") return q;
-        const { correct, correctAnswer, correctAnswers, answerKey, ...rest } = q;
-        return rest;
-      })
-    );
+    return res.json(stripAnswerKeys(merged));
   } catch (err) {
     console.error("[getQuestions]", err);
     return res.status(500).json({

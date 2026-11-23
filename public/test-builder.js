@@ -196,7 +196,32 @@
   }
 
   function missingRequired(v) {
+    if (v.singleSubjectMode) {
+      return (v.counts && v.counts[v.singleSubject] > 0) ? [] : [v.singleSubject];
+    }
     return REQUIRED_SUBJECTS.filter((s) => !(v.counts && v.counts[s] > 0));
+  }
+
+  /** Тумблер на картці варіанта: увімкнення веде у вибір предмета, вимкнення — одразу зберігається. */
+  async function onSingleSubjectToggle(v, enabled, checkbox) {
+    if (v.builtin) return;
+    if (enabled) {
+      checkbox.checked = false;
+      openVariantDialog({ edit: v, enableMode: true });
+      return;
+    }
+    try {
+      await api("PATCH", "/admin/test-builder/variants/" + v.number, {
+        singleSubjectMode: false,
+        singleSubject: "",
+      });
+      await loadVariants();
+      if (state.openVariant === v.number) renderPanelHead();
+      notifyVariantsChanged();
+    } catch (e) {
+      window.alert(e.message);
+      await loadVariants();
+    }
   }
 
   function notifyVariantsChanged() {
@@ -219,6 +244,12 @@
       const missing = v.builtin ? [] : missingRequired(v);
       const badges = h("div", { class: "tb-badges" }, [
         h("span", { class: "tb-badge", text: v.total + " питань" }),
+        v.singleSubjectMode
+          ? h("span", {
+              class: "tb-badge accent",
+              text: "1 предмет: " + (v.singleSubjectName || subjectName(v.singleSubject)),
+            })
+          : null,
         v.builtin ? h("span", { class: "tb-badge", text: "вбудований" }) : null,
         v.isStudentVariant ? h("span", { class: "tb-badge accent", text: "зараз для учнів" }) : null,
         v.builtin
@@ -284,6 +315,15 @@
                 v.description ? h("div", { class: "tb-variant-sub", text: v.description }) : null,
               ]),
             ]),
+            h("label", { class: "tb-mode-line" }, [
+              h("input", {
+                type: "checkbox",
+                checked: !!v.singleSubjectMode,
+                disabled: !!v.builtin,
+                onchange: (e) => onSingleSubjectToggle(v, e.target.checked, e.target),
+              }),
+              h("span", { text: "Тільки один предмет" }),
+            ]),
             badges,
             actions,
           ]
@@ -322,6 +362,7 @@
   function openVariantDialog(opts) {
     const edit = opts && opts.edit ? opts.edit : null;
     const copyFrom = opts && opts.copyFrom != null ? opts.copyFrom : "";
+    const enableMode = !!(opts && opts.enableMode);
     const overlay = els.variantOverlay;
     overlay.textContent = "";
 
@@ -344,6 +385,40 @@
         })
       ),
     ]);
+    // Тумблер однопредметного режиму + вибір будь-якого предмету (не лише обов'язкових).
+    const singleMode = h("input", {
+      type: "checkbox",
+      checked: enableMode || !!(edit && edit.singleSubjectMode),
+    });
+    const defaultSubject =
+      (edit && edit.singleSubject) || (state.subjects.length ? state.subjects[0].slug : "");
+    const subjectSelect = h(
+      "select",
+      { class: "tb-select" },
+      state.subjects.map((s) =>
+        h("option", { value: s.slug, text: s.name, selected: s.slug === defaultSubject })
+      )
+    );
+    const subjectField = h("label", { class: "tb-field tb-mode-subject" }, [
+      h("span", { class: "tb-label", text: "Предмет" }),
+      subjectSelect,
+    ]);
+    subjectField.hidden = !singleMode.checked;
+    singleMode.addEventListener("change", () => {
+      subjectField.hidden = !singleMode.checked;
+    });
+    const modeBox = h("div", { class: "tb-mode-box" }, [
+      h("label", { class: "tb-mode-line" }, [
+        singleMode,
+        h("span", { text: "Тільки один предмет у тесті" }),
+      ]),
+      subjectField,
+      h("span", {
+        class: "tb-hint",
+        text: "У тест потраплять лише питання обраного предмета з цього ж варіанта. Інші предмети й інші варіанти не додаються.",
+      }),
+    ]);
+
     const error = h("div", { class: "tb-error", role: "alert" });
     const save = h("button", { type: "button", class: "btn-admin", text: edit ? "Зберегти" : "Створити варіант" });
 
@@ -352,10 +427,15 @@
       save.disabled = true;
       error.textContent = "";
       try {
+        const modeFields = {
+          singleSubjectMode: singleMode.checked,
+          singleSubject: singleMode.checked ? subjectSelect.value : "",
+        };
         if (edit) {
           await api("PATCH", "/admin/test-builder/variants/" + edit.number, {
             title: title.value,
             description: desc.value,
+            ...modeFields,
           });
           close();
           await loadVariants();
@@ -365,6 +445,7 @@
             title: title.value,
             description: desc.value,
             copyFrom: copy.value === "" ? undefined : Number(copy.value),
+            ...modeFields,
           });
           close();
           await loadVariants();
@@ -387,6 +468,7 @@
         h("div", { class: "tb-dialog-body" }, [
           h("label", { class: "tb-field" }, [h("span", { class: "tb-label", text: "Назва" }), title]),
           h("label", { class: "tb-field" }, [h("span", { class: "tb-label", text: "Опис" }), desc]),
+          modeBox,
           edit
             ? null
             : h("label", { class: "tb-field" }, [
@@ -458,24 +540,37 @@
     const notes = [];
     let warn = false;
     if (!v.builtin) {
-      const missing = missingRequired(v);
-      if (missing.length) {
-        warn = true;
+      if (v.singleSubjectMode) {
+        const name = v.singleSubjectName || subjectName(v.singleSubject);
         notes.push(
-          "Варіант ще не можна призначити учням: немає питань з обов'язкових предметів — " +
-            missing.map(subjectName).join(", ") +
-            "."
+          "Увімкнено режим «один предмет»: у тест потрапляють лише питання предмета «" +
+            name +
+            "» з цього ж варіанта. Питання інших предметів і варіантів не використовуються."
         );
+        if (missingRequired(v).length) {
+          warn = true;
+          notes.push("Варіант ще не можна призначити учням: додайте хоча б одне питання з предмета «" + name + "».");
+        }
       } else {
-        const noElective = state.subjects
-          .filter((s) => !REQUIRED_SUBJECTS.includes(s.slug) && !(v.counts && v.counts[s.slug] > 0))
-          .map((s) => s.name);
-        if (noElective.length) {
+        const missing = missingRequired(v);
+        if (missing.length) {
+          warn = true;
           notes.push(
-            "Немає питань з предметів за вибором: " +
-              noElective.join(", ") +
-              ". Учні з таким предметом отримають тест без нього."
+            "Варіант ще не можна призначити учням: немає питань з обов'язкових предметів — " +
+              missing.map(subjectName).join(", ") +
+              "."
           );
+        } else {
+          const noElective = state.subjects
+            .filter((s) => !REQUIRED_SUBJECTS.includes(s.slug) && !(v.counts && v.counts[s.slug] > 0))
+            .map((s) => s.name);
+          if (noElective.length) {
+            notes.push(
+              "Немає питань з предметів за вибором: " +
+                noElective.join(", ") +
+                ". Учні з таким предметом отримають тест без нього."
+            );
+          }
         }
       }
       if (v.isStudentVariant) {

@@ -19,6 +19,9 @@ var studentId;
 
 (function () {
   let electiveDisplayName = "";
+  /** Однопредметний варіант: у сесії лише питання одного предмета, без розбиття на етапи. */
+  let singleSubjectMode = false;
+  let singleSubjectSlug = "";
   let allQuestions = [];
   let blockQuestions = [];
   let visibleQuestions = [];
@@ -229,6 +232,34 @@ var studentId;
     const name = "electiveSubjectChoice";
     const u = safeJsonParse(localStorage.getItem("user")) || {};
     const preset = String(u.electiveSubject || "").trim().toLowerCase();
+
+    // В однопредметному варіанті учень не обирає електив: предмет уже заданий адміністратором.
+    if (u.singleSubjectMode && u.singleSubject) {
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = name;
+      input.value = String(u.singleSubject).trim().toLowerCase();
+      input.id = "elective_single_subject";
+      input.checked = true;
+      const label = document.createElement("label");
+      label.className = "elective-option";
+      label.setAttribute("for", input.id);
+      const span = document.createElement("span");
+      span.textContent =
+        "Предмет варіанта: " +
+        (electiveDisplayFromSlug(u.singleSubject) || String(u.singleSubject));
+      label.appendChild(input);
+      label.appendChild(span);
+      els.electiveRadioList.appendChild(label);
+      if (els.confirmElectiveBtn) els.confirmElectiveBtn.disabled = false;
+      if (els.electiveUnavailableNote) {
+        els.electiveUnavailableNote.textContent =
+          "Цей варіант містить питання лише одного предмета. Вибір предмета не потрібен — натисніть «Почати тест».";
+        els.electiveUnavailableNote.classList.remove("hidden");
+      }
+      return;
+    }
+
     const choices = getElectiveChoicesForUser();
 
     choices.forEach((opt, i) => {
@@ -400,10 +431,22 @@ var studentId;
     const v = Number(session.variant);
     if (!Number.isInteger(v) || v < 1) return;
     const u = safeJsonParse(localStorage.getItem("user"));
-    if (u && Number(u.variant) !== v) {
+    if (!u) return;
+    let changed = false;
+    if (Number(u.variant) !== v) {
       u.variant = v;
-      localStorage.setItem("user", JSON.stringify(u));
+      changed = true;
     }
+    // Адміністратор міг увімкнути режим після входу — завжди беремо актуальні прапорці з сесії.
+    if (typeof session.singleSubjectMode === "boolean" && u.singleSubjectMode !== session.singleSubjectMode) {
+      u.singleSubjectMode = session.singleSubjectMode;
+      changed = true;
+    }
+    if (typeof session.singleSubject === "string" && u.singleSubject !== session.singleSubject) {
+      u.singleSubject = session.singleSubject;
+      changed = true;
+    }
+    if (changed) localStorage.setItem("user", JSON.stringify(u));
   }
 
   async function onConfirmElectiveAndStartSession() {
@@ -411,16 +454,19 @@ var studentId;
     const display = electiveDisplayFromSlug(slug);
     const u = safeJsonParse(localStorage.getItem("user")) || {};
     const variant = normalizeVariantNumber(u.variant);
+    // В однопредметному варіанті електив учня не впливає на склад тесту.
+    const modeOn = !!u.singleSubjectMode;
+    const modeDisplay = modeOn ? electiveDisplayFromSlug(u.singleSubject) : "";
 
-    if (!slug || !display) {
+    if ((!slug || !display) && !modeOn) {
       alert("Для акаунта не призначено предмет за вибором. Зверніться до адміністратора.");
       return;
     }
 
     /* Не записуємо electiveSubject у кеш user у localStorage — це змушувало наступний візит
        показувати один предмет. Вибір передаємо лише в POST /start-session; сервер перевіряє профіль. */
-    selectedElective = display;
-    localStorage.setItem("selectedSubject", display);
+    selectedElective = display || modeDisplay || "";
+    localStorage.setItem("selectedSubject", selectedElective);
 
     let stage1AccessCode = "";
     if (!isServiceTestAccount()) {
@@ -546,6 +592,8 @@ var studentId;
       if (!sessionRes.ok || !sessionPayload.success) {
         throw new Error("Сесію не знайдено");
       }
+      singleSubjectMode = !!sessionPayload.session?.singleSubjectMode;
+      singleSubjectSlug = String(sessionPayload.session?.singleSubject || "");
       if (sessionPayload.session && (sessionPayload.session.isFinished || sessionPayload.session.status === "finished")) {
         handleSessionClosed("Сесію вже завершено адміністратором.");
         return;
@@ -576,7 +624,9 @@ var studentId;
         throw new Error("Некоректні питання");
       }
 
-      electiveDisplayName = selectedElective || inferElectiveFromQuestions(rawQuestions);
+      electiveDisplayName = singleSubjectMode
+        ? electiveDisplayFromSlug(singleSubjectSlug) || selectedElective || inferElectiveFromQuestions(rawQuestions)
+        : selectedElective || inferElectiveFromQuestions(rawQuestions);
 
       allQuestions = rawQuestions.map(stripSensitiveFields);
       console.log("LOADED QUESTIONS count:", allQuestions.length);
@@ -609,7 +659,11 @@ var studentId;
         : null;
       block1ExpiredAnnounced = false;
 
-      blockQuestions = filterQuestionsForBlock(allQuestions, currentBlock, electiveDisplayName);
+      // Усі питання однопредметного варіанта вже належать одному предмету — показуємо їх усі,
+      // не застосовуючи фільтр «блок 1 / блок 2 + електив».
+      blockQuestions = singleSubjectMode
+        ? allQuestions.slice()
+        : filterQuestionsForBlock(allQuestions, currentBlock, electiveDisplayName);
       subjectsInBlock = uniqueSubjectsInOrder(blockQuestions);
       currentSubject = subjectsInBlock[0] || "";
 

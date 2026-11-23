@@ -10,6 +10,7 @@ A full-stack practice platform for the Ukrainian National Multi-Subject Test (NM
 - NMT sessions with two timed blocks and an inter-block break
 - Question bank support for multiple subjects and test variants
 - Variant 1 and Variant 2 content loading
+- Admin-created variants with a "single subject" toggle: any subject, no fallback to other variants
 - Autosaving answers during an active session
 - Result calculation and score breakdowns
 - Fullscreen-exit tracking and session invalidation support
@@ -125,6 +126,7 @@ Each session stores a question snapshot and answer state, which helps preserve t
 - `data/users.json` and related JSON files support local seeding and import workflows.
 - `docs/ref/` contains reference materials exposed at `/ref/`.
 - The question-bank loader assigns stable IDs in the form `<file-stem>_<number>` and caches the merged result during the process lifetime.
+- A custom variant can be switched to "single subject" mode in «Створення тестів». Such a session contains only that subject's questions from the same variant — no required subjects, no JSON-bank merge, and no substitution from another variant.
 
 The `data/` directory is ignored by Git in this working copy. Restore or provide the required data files before starting a fresh deployment.
 

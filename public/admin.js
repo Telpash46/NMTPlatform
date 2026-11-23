@@ -1846,6 +1846,9 @@ let studentVariantOptions = [
 let currentStudentVariant = 1;
 
 function studentVariantReady(v) {
+  // Сервер уже враховує режим «один предмет» і повертає готовність у списку варіантів.
+  if (typeof v.ready === "boolean") return v.ready;
+  if (v.singleSubjectMode) return !!(v.counts && v.counts[v.singleSubject] > 0);
   return v.builtin || STUDENT_VARIANT_REQUIRED.every((s) => v.counts && v.counts[s] > 0);
 }
 
@@ -1870,7 +1873,9 @@ function renderStudentVariant(variant) {
     btn.textContent = "Варіант " + o.number + (o.title && !o.builtin ? " · " + o.title : "");
     if (!ready && !on) {
       btn.disabled = true;
-      btn.title = "Варіант не готовий: немає питань з української мови, математики або історії";
+      btn.title = o.singleSubjectMode
+        ? "Варіант не готовий: немає питань з обраного предмета"
+        : "Варіант не готовий: немає питань з української мови, математики або історії";
     }
     if (on) currentLabel = "варіант " + o.number + (o.title && !o.builtin ? " («" + o.title + "»)" : "");
     studentVariantBox.appendChild(btn);

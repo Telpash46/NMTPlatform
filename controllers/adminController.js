@@ -27,6 +27,7 @@ const {
   isValidAccessCode,
 } = require("../helpers/examAccess");
 const { normalizeVariantNumber, isValidVariantNumber, isBuiltinVariant } = require("../helpers/variants");
+const { getVariantMode } = require("../helpers/variantMode");
 const { periodFromReq, getCurrentPeriodId, ensureDefaultPeriod } = require("../helpers/periods");
 const Period = require("../models/Period");
 const { scoreWholeTest } = require("../services/scoringService");
@@ -2134,14 +2135,25 @@ exports.postExamSettings = async (req, res) => {
         return res.status(400).json({ success: false, message: "Такого варіанта не існує" });
       }
       if (!isBuiltinVariant(n)) {
-        // без обов'язкових предметів тест не збереться (блок 1 і історія)
+        const mode = await getVariantMode(n);
         const have = await require("../models/Question").distinct("subject", { variant: n, isActive: { $ne: false } });
-        const missing = ["ukr_language", "math", "history"].filter((s) => !have.includes(s));
-        if (missing.length) {
-          return res.status(400).json({
-            success: false,
-            message: "Варіант не готовий: немає питань з обов'язкових предметів (" + missing.join(", ") + ")",
-          });
+        if (mode.singleSubjectMode) {
+          // В однопредметному режимі досить питань лише з обраного предмета цього ж варіанта.
+          if (!have.includes(mode.singleSubject)) {
+            return res.status(400).json({
+              success: false,
+              message: "Варіант не готовий: немає питань з обраного предмета (" + mode.singleSubject + ")",
+            });
+          }
+        } else {
+          // без обов'язкових предметів тест не збереться (блок 1 і історія)
+          const missing = ["ukr_language", "math", "history"].filter((s) => !have.includes(s));
+          if (missing.length) {
+            return res.status(400).json({
+              success: false,
+              message: "Варіант не готовий: немає питань з обов'язкових предметів (" + missing.join(", ") + ")",
+            });
+          }
         }
       }
     }

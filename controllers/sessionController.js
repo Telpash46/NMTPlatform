@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const { openAnswersEquivalent } = require("../helpers/openAnswerCompare");
 const { buildTestQuestionsForUser, normalizeTestVariant } = require("../helpers/testBuilder");
+const { getVariantMode } = require("../helpers/variantMode");
 const { getMergedQuestions } = require("../helpers/questionBankLoader");
 const { normalizeSubjectSlug, subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { scoreWholeTest } = require("../services/scoringService");
@@ -95,6 +96,15 @@ function assertStudentMaySaveAnswer(session, user, question) {
     return { ok: false, message: "Під час перерви збереження відповідей недоступне." };
   }
   const qBlock = Number(question && question.block);
+  // Однопредметний варіант — це один неперервний етап: усі питання належать обраному предмету,
+  // навіть якщо за структурою він «другоденний». Перевірку блоку лишаємо лише звичайним сесіям.
+  if (session.singleSubjectMode) {
+    const end = block2DeadlineMs(session);
+    if (!session.block2EndsAt || Date.now() > end) {
+      return { ok: false, message: "Час тесту вичерпано або етап ще не розпочато." };
+    }
+    return { ok: true };
+  }
   if (Number(session.currentBlock) === 1) {
     if (qBlock !== 1) {
       return { ok: false, message: "Зараз доступні лише завдання першого етапу." };
@@ -429,6 +439,9 @@ function getSessionQuestions(session) {
   if (Array.isArray(session?.questions) && session.questions.length > 0) {
     return session.questions;
   }
+  // Порожчий знімок однопредметної сесії не заміняємо всім банком питань —
+  // інакше в звіт потрапляють інші предмети/варіанти.
+  if (session && session.singleSubjectMode) return [];
   return getMergedQuestions();
 }
 
@@ -474,7 +487,11 @@ async function attachElectiveName(session) {
   const sub = await Subject.findById(eid).select("name").lean();
   const slug = sub?.name || "";
   const variant = require("../helpers/variants").normalizeVariantNumber(plain.variant);
-  return { ...plain, variant, electiveSubject: subjectSlugToDisplay(slug) };
+  const electiveDisplay =
+    plain.singleSubjectMode && plain.singleSubject
+      ? subjectSlugToDisplay(plain.singleSubject)
+      : subjectSlugToDisplay(slug);
+  return { ...plain, variant, electiveSubject: electiveDisplay };
 }
 
 function getBlock2SubjectSlugs(questions) {
@@ -490,6 +507,8 @@ function getBlock2SubjectSlugs(questions) {
 async function ensureSessionElectiveQuestionsUpToDate(session, user) {
   if (!session || !user) return { updated: false };
   if (session.isFinished || session.status !== "active") return { updated: false };
+  // Знімок однопредметного варіанта не пересобираємо: інакше можна «підтягнути» інші предмети.
+  if (session.singleSubjectMode) return { updated: false };
 
   const electiveSlug = normalizeSubjectSlug(getUserElectiveSubject(user));
   if (!electiveSlug) return { updated: false };
@@ -701,10 +720,13 @@ exports.startSession = async (req, res) => {
       testVariant = await getStudentVariant();
     }
 
+    const variantMode = await getVariantMode(testVariant);
+    const singleSubjectVariant = variantMode.singleSubjectMode;
     const rawElective = electiveSubject || getUserElectiveSubject(user);
     const resolvedElectiveSubject = normalizeSubjectSlug(rawElective);
     const dbElective = normalizeSubjectSlug(getUserElectiveSubject(user));
     const electiveLockedStudent =
+      !singleSubjectVariant &&
       dbElective &&
       resolvedElectiveSubject !== dbElective &&
       !isServiceAccountUser(user);
@@ -718,6 +740,7 @@ exports.startSession = async (req, res) => {
     const buildResult = await buildTestQuestionsForUser({
       electiveSubject: resolvedElectiveSubject,
       testVariant,
+      variantMode,
     });
 
     if (!buildResult.ok) {
@@ -727,9 +750,33 @@ exports.startSession = async (req, res) => {
       });
     }
 
-    const electiveDoc = await Subject.findOne({
-      name: String(resolvedElectiveSubject).trim(),
-    }).lean();
+    // В однопредметному варіанті "предмет сесії" — це обраний предмет варіанта, а не електив учня.
+    const sessionSubjectSlug = singleSubjectVariant ? variantMode.singleSubject : resolvedElectiveSubject;
+    let electiveDoc;
+    if (singleSubjectVariant) {
+      try {
+        electiveDoc = await Subject.findOneAndUpdate(
+          { name: sessionSubjectSlug },
+          {
+            $setOnInsert: {
+              name: sessionSubjectSlug,
+              day: variantMode.block,
+              isRequired: ["ukr_language", "math", "history"].includes(sessionSubjectSlug),
+            },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        ).lean();
+      } catch (e) {
+        // Паралельні сесії могли встигнути створити той самий предмет.
+        if (e && e.code === 11000) {
+          electiveDoc = await Subject.findOne({ name: sessionSubjectSlug }).lean();
+        } else {
+          throw e;
+        }
+      }
+    } else {
+      electiveDoc = await Subject.findOne({ name: sessionSubjectSlug }).lean();
+    }
 
     if (!electiveDoc) {
       return res.status(400).json({
@@ -761,9 +808,13 @@ exports.startSession = async (req, res) => {
       questions: buildResult.testQuestions,
       durationMinutes: 120,
       status: "active",
-      currentBlock: 1,
+      // Однопредметний тест іде одним етапом: currentBlock=2 дозволяє завершити сесію без
+      // перерви/коду другого етапу. Питання при цьому зберігають свій природний block у знімку.
+      currentBlock: singleSubjectVariant ? 2 : 1,
       answers: new Map(),
       variant: testVariant,
+      singleSubjectMode: singleSubjectVariant,
+      singleSubject: singleSubjectVariant ? variantMode.singleSubject : "",
       // нова сесія належить поточному періоду (іспит, що проходить зараз), а не періоду старого акаунта
       periodId: (await require("../helpers/periods").getCurrentPeriodId()) || user.periodId,
       computerNumber: compHelpers.isHiddenComputer(startComputerNumber) ? "" : startComputerNumber,
@@ -771,9 +822,15 @@ exports.startSession = async (req, res) => {
     };
 
     if (!isServiceAccountUser(user)) {
-      sessionFields.block1EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
-      sessionFields.block2EndsAt = null;
-      sessionFields.inBreak = false;
+      if (singleSubjectVariant) {
+        sessionFields.block1EndsAt = null;
+        sessionFields.block2EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
+        sessionFields.inBreak = false;
+      } else {
+        sessionFields.block1EndsAt = new Date(Date.now() + BLOCK_SECONDS * 1000);
+        sessionFields.block2EndsAt = null;
+        sessionFields.inBreak = false;
+      }
     }
 
     const session = await Session.create(sessionFields);
