@@ -4,11 +4,20 @@
  * Шрифт Roboto (кирилиця) — як у scripts/generateAnswerKeyPdfs.js.
  */
 
-const pdfMake = require("pdfmake");
-const vfsFonts = require("pdfmake/build/vfs_fonts");
-const virtualfs = require("pdfmake/js/virtual-fs").default;
-
+// PDF-бібліотеку завантажуємо ліниво: якщо з транзитивними залежностями
+// pdfmake виникне проблема, не має падати весь сервер (усі роути), а лише генерація карток.
+let pdfMake = null;
+let vfsFonts = null;
+let virtualfs = null;
 let fontsReady = false;
+
+function loadPdfMake() {
+  if (pdfMake) return;
+  pdfMake = require("pdfmake");
+  vfsFonts = require("pdfmake/build/vfs_fonts");
+  const virtualFsModule = require("pdfmake/js/virtual-fs");
+  virtualfs = virtualFsModule && virtualFsModule.default ? virtualFsModule.default : virtualFsModule;
+}
 
 function vfsMap(mod) {
   if (!mod || typeof mod !== "object") return {};
@@ -20,6 +29,7 @@ function vfsMap(mod) {
 
 function ensureFonts() {
   if (fontsReady) return;
+  loadPdfMake();
   const vfs = vfsMap(vfsFonts);
   for (const name of Object.keys(vfs)) {
     const value = vfs[name];

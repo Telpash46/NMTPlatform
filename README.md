@@ -33,7 +33,7 @@ flowchart LR
 
 ## Requirements
 
-- Node.js 18 or newer
+- Node.js 20 or newer (matches `pdfmake@0.3.7`; older runtimes may fail on its dependencies)
 - npm
 - MongoDB 6 or newer, either local or hosted
 - A populated `.env` file
@@ -184,4 +184,5 @@ server.js        Application bootstrap and HTTP/HTTPS server
 - Verify both question-bank directories are present on the host.
 - Confirm `docs/ref/` contains the reference files expected by the client.
 - Run scoring and variant smoke checks against a staging database.
+- Keep `pdfmake` pinned to `0.3.7` and the `fontkit` override at `2.0.4`. Newer `pdfmake` releases pull `pdfkit@0.21` + `fontkit@3` (pure ESM), which breaks `require()` on Node runtimes without `require(esm)` support and can crash the whole app at cold start.
 - Use HTTPS and restrict access to administrative endpoints at the network and application layers.
