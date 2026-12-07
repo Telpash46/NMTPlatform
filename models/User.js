@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { protectPassword } = require("../helpers/passwords");
 
 function isStudentDoc() {
   const role = String(this.role || "student").trim().toLowerCase();
@@ -37,6 +38,11 @@ userSchema.set("toJSON", {
     if (ret.role == null || String(ret.role).trim() === "") ret.role = "student";
     return ret;
   },
+});
+
+// Пароль захищається перед записом. Оновлення в обхід save() мають викликати protectPassword самі.
+userSchema.pre("save", function () {
+  if (this.isModified("password")) this.password = protectPassword(this.password, this.role);
 });
 
 userSchema.index({ createdAt: -1, _id: -1 });

@@ -59,6 +59,7 @@ When using the default port, use `http://localhost/` instead.
 ### Configuration notes
 
 - Use of .env file is mandatory. You can create it from the example file: .env.example
+- `PASSWORD_ENCRYPTION_KEY` (32+ characters) is required. Administrator passwords are stored as scrypt hashes; student passwords are encrypted with AES-256-GCM so the admin panel can still show them and print login cards. On the first start with the key, existing plain-text passwords are converted. Older versions of the application cannot sign in with converted passwords, so back up the database first. If the key is lost, student passwords must be reset.
 
 ## Application Flow
 

@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const User = require("../models/User");
+const { protectPassword } = require("./passwords");
 
 /**
  * Імпорт користувачів з data/users.json у MongoDB (upsert за login).
@@ -35,11 +36,20 @@ async function seedUsersFromJson() {
 
     const roleRaw = u.role != null && String(u.role).trim() !== "" ? String(u.role).trim().toLowerCase() : undefined;
 
+    // findOneAndUpdate обходить pre("save"), тому захищаємо тут
+    let password;
+    try {
+      password = protectPassword(u.password, roleRaw);
+    } catch (err) {
+      console.error(`[seed-users] ${login} пропущено: ${err.message}`);
+      continue;
+    }
+
     await User.findOneAndUpdate(
       { login },
       {
         login,
-        password: String(u.password ?? ""),
+        password,
         name: String(u.name ?? "").trim() || "—",
         surname: String(u.surname ?? "").trim() || "—",
         class: String(u.class ?? "").trim() || "—",

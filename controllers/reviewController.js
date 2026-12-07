@@ -10,6 +10,7 @@ const User = require("../models/User");
 const Session = require("../models/Session");
 const Period = require("../models/Period");
 const adminAuth = require("../helpers/adminAuth");
+const { verifyPassword } = require("../helpers/passwords");
 const { getTestingOpen, getReviewOpen } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { subjectSlugToDisplay } = require("../helpers/subjectSlugs");
@@ -63,8 +64,8 @@ exports.login = async (req, res) => {
     if (!login || !password) {
       return res.status(400).json({ success: false, message: "Вкажіть логін і пароль" });
     }
-    const user = await User.findOne({ login, password, isActive: { $ne: false } }).lean();
-    if (!user || isServiceAccountUser(user)) {
+    const user = await User.findOne({ login, isActive: { $ne: false } }).lean();
+    if (!user || !verifyPassword(password, user.password) || isServiceAccountUser(user)) {
       return res.status(401).json({ success: false, message: "Невірний логін або пароль" });
     }
     const token = await adminAuth.signToken({ r: String(user._id) }, REVIEW_TTL_MS);

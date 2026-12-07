@@ -111,6 +111,7 @@ async function getApp() {
         .then(() => seedUsersFromJson())
         .then(() => seedSubjectsFromStructure())
         .then(() => require("./helpers/adminAuth").ensureOwner())
+        .then(() => require("./helpers/migratePasswords").migratePasswords())
         .catch((e) => console.error("[seed] failed:", e.message || e));
       return createApp();
     })();

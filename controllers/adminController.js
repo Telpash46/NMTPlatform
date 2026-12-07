@@ -13,6 +13,7 @@ const {
   subjectSlugToDisplay,
 } = require("../helpers/subjectSlugs");
 const { splitFullName, generatePassword } = require("../helpers/studentImport");
+const { revealPassword } = require("../helpers/passwords");
 const { buildStudentCardsPdf, resolveSiteUrl } = require("../helpers/studentCardsPdf");
 const ExamSettings = require("../models/ExamSettings");
 const {
@@ -1582,7 +1583,7 @@ function studentRow(u) {
     electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
     electiveSlug: u.electiveSubject ? normalizeSubjectSlug(u.electiveSubject) : "",
     login: u.login || "—",
-    password: u.password || "—",
+    password: revealPassword(u.password) || "—",
     createdAt: u.createdAt || null,
   };
 }
