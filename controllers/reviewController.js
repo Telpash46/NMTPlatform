@@ -14,6 +14,7 @@ const { getTestingOpen, getReviewOpen } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { scoreWholeTest } = require("../services/scoringService");
+const { verifyPassword, isPasswordHash, hashPassword } = require("../helpers/passwords");
 
 const COOKIE_NAME = "nmt_review";
 const REVIEW_TTL_MS = 2 * 60 * 60 * 1000;
@@ -63,7 +64,13 @@ exports.login = async (req, res) => {
     if (!login || !password) {
       return res.status(400).json({ success: false, message: "Вкажіть логін і пароль" });
     }
-    const user = await User.findOne({ login, password, isActive: { $ne: false } }).lean();
+    const userDoc = await User.findOne({ login, isActive: { $ne: false } });
+    const validPassword = userDoc && await verifyPassword(password, userDoc.password);
+    if (validPassword && !isPasswordHash(userDoc.password)) {
+      userDoc.password = await hashPassword(password);
+      await userDoc.save();
+    }
+    const user = validPassword ? userDoc.toObject() : null;
     if (!user || isServiceAccountUser(user)) {
       return res.status(401).json({ success: false, message: "Невірний логін або пароль" });
     }

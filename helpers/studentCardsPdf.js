@@ -71,7 +71,6 @@ function cardNode(student, siteUrl) {
   const name = displayName(student.fullName);
   const className = cleanText(student.className, "—");
   const login = cleanText(student.login, "—");
-  const password = cleanText(student.password, "—");
   const site = siteUrl || "—";
 
   return {
@@ -115,13 +114,7 @@ function cardNode(student, siteUrl) {
                       },
                       {
                         stack: [
-                          centered("Пароль", { fontSize: 6, color: "#555555" }),
-                          centered(password, {
-                            bold: true,
-                            fontSize: 11,
-                            color: "#000000",
-                            margin: [0, 1, 0, 0],
-                          }),
+                          centered("Пароль видає адміністратор", { fontSize: 6, color: "#555555" }),
                         ],
                       },
                     ],

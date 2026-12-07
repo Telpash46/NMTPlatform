@@ -20,7 +20,7 @@ const RELEVANT = [
   "status", "annulled", "adminReport", "subjectResults", "isActive", "role", "isFinished",
   "scores", "maxScores", "scoringBreakdown", "manualReview", "variant", "finishedAt", "periodId",
   // користувачі (відображаються в рядках результатів / списку учнів)
-  "name", "surname", "class", "login", "electiveSubject", "password",
+  "name", "surname", "class", "login", "electiveSubject",
 ];
 
 /** Mongoose plugin: позначає статистику застарілою лише після релевантних змін. */

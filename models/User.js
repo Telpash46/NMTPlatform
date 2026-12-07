@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { hashPassword, isPasswordHash } = require("../helpers/passwords");
 
 function isStudentDoc() {
   const role = String(this.role || "student").trim().toLowerCase();
@@ -25,6 +26,12 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+userSchema.pre("save", async function hashUserPassword() {
+  if (this.isModified("password") && !isPasswordHash(this.password)) {
+    this.password = await hashPassword(this.password);
+  }
+});
 
 userSchema.set("toJSON", {
   virtuals: true,

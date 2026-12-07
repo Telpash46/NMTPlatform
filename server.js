@@ -109,6 +109,7 @@ async function getApp() {
       // Сід даних — у фоні, щоб не затримувати перший запит після холодного старту
       Promise.resolve()
         .then(() => seedUsersFromJson())
+        .then(() => require("./helpers/migratePasswords").migrateLegacyPasswords())
         .then(() => seedSubjectsFromStructure())
         .then(() => require("./helpers/adminAuth").ensureOwner())
         .catch((e) => console.error("[seed] failed:", e.message || e));

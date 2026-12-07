@@ -1459,7 +1459,6 @@ function studentRowHtml(row) {
       <td data-label="Клас">${escapeCell(row.className || "—")}</td>
       <td data-label="Предмет за вибором">${escapeCell(row.electiveSubject || "—")}</td>
       <td data-label="Логін">${escapeCell(row.login || "—")}</td>
-      <td data-label="Пароль"><code class="pw">${escapeCell(row.password || "—")}</code></td>
       <td data-label="Створено">${escapeCell(formatDate(row.createdAt))}</td>
       <td data-label="Дії"><div class="row-actions"><button type="button" class="details-btn" data-edit-student-id="${sid}" title="Редагувати обліковий запис">Редагувати</button><button type="button" class="move-btn" data-move-student-id="${sid}" title="Перенести в інший навчальний рік / сесію">${ICON_MOVE}<span>Перенести</span></button><button type="button" class="delete-btn" data-delete-student-id="${sid}" title="Видалити обліковий запис">${ICON_TRASH}<span>Видалити</span></button></div></td>
     </tr>`;
@@ -1593,7 +1592,6 @@ if (exportImportedAccountsXlsxBtn) {
       "Клас": row.className || "—",
       "Предмет за вибором": row.electiveSubject ? importElectiveLabel(row.electiveSubject) : "—",
       "Логін": row.login || "—",
-      "Пароль": row.password || "—",
       "Примітка": row.error || "—",
     }));
     if (!rows.length) {
@@ -1620,7 +1618,6 @@ if (exportAllAccountsXlsxBtn) {
       "Клас": row.className || "—",
       "Предмет за вибором": row.electiveSubject || "—",
       "Логін": row.login || "—",
-      "Пароль": row.password || "—",
       "Створено": formatDate(row.createdAt),
     }));
     if (!rows.length) {
@@ -2346,7 +2343,7 @@ function openStudentAccountDialog(row) {
               <span class="acc-label">Пароль</span>
               <span class="acc-input-wrap">
                 <input type="text" name="password" class="acc-mono" maxlength="64" autocomplete="off" spellcheck="false" ${autoHint} value="${
-                  isEdit ? val(row.password) : ""
+                ""
                 }" />
                 <button type="button" class="acc-gen" data-act="gen" title="Згенерувати новий пароль" aria-label="Згенерувати новий пароль">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
@@ -2417,7 +2414,10 @@ function openStudentAccountDialog(row) {
     if (!body.className) return fail("className", "Вкажіть клас");
     if (!body.electiveSubject) return fail("electiveSubject", "Оберіть предмет за вибором");
     if (isEdit && !body.login) return fail("login", "Вкажіть логін");
-    if (isEdit && !body.password) return fail("password", "Вкажіть пароль");
+    if (!isEdit && !body.password) {
+      body.password = generateStudentPassword(10);
+      form.elements.password.value = body.password;
+    }
 
     submitBtn.disabled = true;
     try {
@@ -2429,6 +2429,7 @@ function openStudentAccountDialog(row) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) throw new Error(data.message || "Не вдалося зберегти");
+      if (!isEdit) window.alert(`Учня створено. Логін: ${body.login || data.student?.login}\nПароль: ${body.password}`);
       dlg.close();
       await loadPeriods();
       reloadForPeriod();

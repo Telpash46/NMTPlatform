@@ -264,9 +264,7 @@ async function ensureOwner() {
   }
   const password = crypto.randomBytes(9).toString("base64url");
   await User.create({ name: "Адміністратор", login: OWNER_EMAIL, password, role: "admin", isActive: true });
-  console.log(
-    `[roles] Створено адміністратора ${OWNER_EMAIL}. Тимчасовий пароль: ${password} (змініть його в розділі «Адміністратори»).`
-  );
+  console.log(`[roles] Created administrator account ${OWNER_EMAIL}; password stored as a hash.`);
 }
 
 module.exports = {

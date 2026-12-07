@@ -6,6 +6,7 @@ const { normalizeVariantNumber } = require("../helpers/variants");
 const { getVariantMode } = require("../helpers/variantMode");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 const adminAuth = require("../helpers/adminAuth");
+const { verifyPassword, isPasswordHash, hashPassword } = require("../helpers/passwords");
 
 /** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
 async function staffSession(req, res, userId, login, role) {
@@ -55,11 +56,15 @@ exports.login = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({
-      login,
-      password: passwordText,
-      isActive: { $ne: false },
-    }).lean();
+    const userDoc = await User.findOne({ login, isActive: { $ne: false } });
+    const user = userDoc && await verifyPassword(passwordText, userDoc.password) ? userDoc.toObject() : null;
+
+    // Upgrade legacy plaintext credentials after a successful login.
+    if (user && !isPasswordHash(user.password)) {
+      userDoc.password = await hashPassword(passwordText);
+      await userDoc.save();
+      user.password = userDoc.password;
+    }
 
     if (user) {
       const roleRaw = user.role && String(user.role).trim() !== "" ? user.role : "student";

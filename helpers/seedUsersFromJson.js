@@ -35,20 +35,16 @@ async function seedUsersFromJson() {
 
     const roleRaw = u.role != null && String(u.role).trim() !== "" ? String(u.role).trim().toLowerCase() : undefined;
 
-    await User.findOneAndUpdate(
-      { login },
-      {
-        login,
-        password: String(u.password ?? ""),
-        name: String(u.name ?? "").trim() || "—",
-        surname: String(u.surname ?? "").trim() || "—",
-        class: String(u.class ?? "").trim() || "—",
-        electiveSubject: String(u.electiveSubject ?? "").trim(),
-        ...(roleRaw ? { role: roleRaw } : {}),
-        ...(legacyUserId !== undefined ? { legacyUserId } : {}),
-      },
-      { upsert: true, setDefaultsOnInsert: true }
-    );
+    let user = await User.findOne({ login });
+    if (!user) user = new User({ login });
+    user.password = String(u.password ?? "");
+    user.name = String(u.name ?? "").trim() || "—";
+    user.surname = String(u.surname ?? "").trim() || "—";
+    user.class = String(u.class ?? "").trim() || "—";
+    user.electiveSubject = String(u.electiveSubject ?? "").trim();
+    if (roleRaw) user.role = roleRaw;
+    if (legacyUserId !== undefined) user.legacyUserId = legacyUserId;
+    await user.save();
   }
 
   console.log("[seed-users] Користувачі з users.json синхронізовані з MongoDB.");
