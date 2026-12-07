@@ -26,7 +26,11 @@ function builtinAdminEnabled() {
 function checkBuiltinAdminPassword(password) {
   if (!builtinAdminEnabled()) return false;
   const digest = (v) => crypto.createHash("sha256").update(String(v)).digest();
-  return crypto.timingSafeEqual(digest(password), digest(BUILTIN_ADMIN_PASSWORD));
+  try {
+    return crypto.timingSafeEqual(digest(password), digest(BUILTIN_ADMIN_PASSWORD));
+  } catch (_) {
+    return false;
+  }
 }
 
 const PERMISSIONS = {

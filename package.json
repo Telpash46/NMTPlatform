@@ -29,6 +29,7 @@
   "type": "commonjs",
   "dependencies": {
     "@vercel/functions": "latest",
+    "bcryptjs": "^2.4.3",
     "cors": "^2.8.6",
     "docx": "^9.6.1",
     "dotenv": "^16.4.7",

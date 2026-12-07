@@ -55,11 +55,16 @@ exports.login = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({
-      login,
-      password: passwordText,
-      isActive: { $ne: false },
-    }).lean();
+    const userDoc = await User.findOne({ login, isActive: { $ne: false } });
+    const passwordOk = userDoc ? await userDoc.comparePassword(passwordText) : false;
+    if (passwordOk && userDoc) {
+      const stored = String(userDoc.password || "");
+      if (!(stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$"))) {
+        userDoc.password = passwordText;
+        await userDoc.save();
+      }
+    }
+    const user = passwordOk && userDoc ? userDoc.toObject() : null;
 
     if (user) {
       const roleRaw = user.role && String(user.role).trim() !== "" ? user.role : "student";

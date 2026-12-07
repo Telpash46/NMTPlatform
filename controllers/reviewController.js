@@ -63,7 +63,19 @@ exports.login = async (req, res) => {
     if (!login || !password) {
       return res.status(400).json({ success: false, message: "Вкажіть логін і пароль" });
     }
-    const user = await User.findOne({ login, password, isActive: { $ne: false } }).lean();
+    const userDoc = await User.findOne({ login, isActive: { $ne: false } });
+    if (!userDoc) {
+      return res.status(401).json({ success: false, message: "Невірний логін або пароль" });
+    }
+    const passwordOk = await userDoc.comparePassword(password);
+    if (passwordOk && userDoc) {
+      const stored = String(userDoc.password || "");
+      if (!(stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$"))) {
+        userDoc.password = password;
+        await userDoc.save();
+      }
+    }
+    const user = passwordOk && userDoc ? userDoc.toObject() : null;
     if (!user || isServiceAccountUser(user)) {
       return res.status(401).json({ success: false, message: "Невірний логін або пароль" });
     }

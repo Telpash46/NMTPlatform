@@ -71,7 +71,6 @@ function cardNode(student, siteUrl) {
   const name = displayName(student.fullName);
   const className = cleanText(student.className, "—");
   const login = cleanText(student.login, "—");
-  const password = cleanText(student.password, "—");
   const site = siteUrl || "—";
 
   return {
@@ -99,24 +98,13 @@ function cardNode(student, siteUrl) {
               {
                 margin: [4, 0, 4, 0],
                 table: {
-                  widths: ["*", "*"],
+                  widths: ["*"],
                   body: [
                     [
                       {
                         stack: [
                           centered("Логін", { fontSize: 6, color: "#555555" }),
                           centered(login, {
-                            bold: true,
-                            fontSize: 11,
-                            color: "#000000",
-                            margin: [0, 1, 0, 0],
-                          }),
-                        ],
-                      },
-                      {
-                        stack: [
-                          centered("Пароль", { fontSize: 6, color: "#555555" }),
-                          centered(password, {
                             bold: true,
                             fontSize: 11,
                             color: "#000000",
@@ -145,7 +133,7 @@ function cardNode(student, siteUrl) {
                 margin: [0, 3, 0, 1],
               }),
               centered(
-                "Увійдіть на сайті за логіном і паролем, дочекайтеся інструктора. Картку нікому не показуйте.",
+                "Увійдіть на сайті за логіном та паролем, який вам видав адміністратор. Картку не передавайте іншим.",
                 { fontSize: 6, color: "#555555", lineHeight: 1.2 }
               ),
             ],

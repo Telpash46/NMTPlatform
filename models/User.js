@@ -1,4 +1,7 @@
 const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+
+const BCRYPT_ROUNDS = 10;
 
 function isStudentDoc() {
   const role = String(this.role || "student").trim().toLowerCase();
@@ -25,6 +28,26 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+userSchema.pre("save", async function hashPassword() {
+  if (!this.isModified("password")) return;
+  const pw = String(this.password || "");
+  if (!pw) return;
+  // Skip already-hashed values (bcrypt hashes start with $2)
+  if (pw.startsWith("$2a$") || pw.startsWith("$2b$") || pw.startsWith("$2y$")) return;
+  this.password = await bcrypt.hash(pw, BCRYPT_ROUNDS);
+});
+
+userSchema.methods.comparePassword = async function comparePassword(candidate) {
+  const pw = String(candidate ?? "");
+  const stored = String(this.password || "");
+  if (!stored) return false;
+  if (stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$")) {
+    return bcrypt.compare(pw, stored);
+  }
+  // Legacy plain-text fallback (will be re-hashed on next save/login update flow)
+  return pw === stored;
+};
 
 userSchema.set("toJSON", {
   virtuals: true,

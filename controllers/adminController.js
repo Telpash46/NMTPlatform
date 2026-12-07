@@ -1582,7 +1582,6 @@ function studentRow(u) {
     electiveSubject: u.electiveSubject ? subjectSlugToDisplay(u.electiveSubject) : "—",
     electiveSlug: u.electiveSubject ? normalizeSubjectSlug(u.electiveSubject) : "",
     login: u.login || "—",
-    password: u.password || "—",
     createdAt: u.createdAt || null,
   };
 }
@@ -1876,7 +1875,7 @@ exports.getAdminStudents = async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 100);
     if (q) filter.$and = [userSearchFilter(q)];
     let query = User.find(filter)
-      .select("name surname class electiveSubject login password createdAt periodId")
+      .select("name surname class electiveSubject login createdAt periodId")
       .sort({ createdAt: -1, _id: -1 });
     if (skip) query = query.skip(skip);
     if (limit) query = query.limit(limit);
@@ -1914,7 +1913,7 @@ exports.exportStudentCardsPdf = async (req, res) => {
     }
 
     const users = await User.find(filter)
-      .select("name surname class login password")
+      .select("name surname class login")
       .sort({ class: 1, surname: 1, name: 1, login: 1 })
       .limit(5000)
       .lean();
