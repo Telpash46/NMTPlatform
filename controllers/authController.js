@@ -7,7 +7,7 @@ const { getVariantMode } = require("../helpers/variantMode");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 const adminAuth = require("../helpers/adminAuth");
 const studentAuth = require("../helpers/studentAuth");
-const { verifyPassword, isPasswordHash, hashPassword } = require("../helpers/passwords");
+const { verifyPassword, needsRehash, hashPassword } = require("../helpers/passwords");
 
 /** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
 async function staffSession(req, res, userId, login, role) {
@@ -61,8 +61,8 @@ exports.login = async (req, res) => {
     const userDoc = await User.findOne({ login, isActive: { $ne: false } });
     const user = userDoc && await verifyPassword(passwordText, userDoc.password) ? userDoc.toObject() : null;
 
-    // Upgrade legacy plaintext credentials after a successful login.
-    if (user && !isPasswordHash(user.password)) {
+    // Перехешуємо відкритий пароль або хеш зі слабшими параметрами після успішного входу.
+    if (user && needsRehash(user.password)) {
       userDoc.password = await hashPassword(passwordText);
       await userDoc.save();
       user.password = userDoc.password;

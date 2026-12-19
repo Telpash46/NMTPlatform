@@ -5,7 +5,8 @@ const scrypt = promisify(crypto.scrypt);
 const KEY_LENGTH = 64;
 const COST = 16384;
 const BLOCK_SIZE = 8;
-const PARALLELIZATION = 1;
+// OWASP Password Storage Cheat Sheet: scrypt N=2^14, r=8, p=5 (16 МБ пам'яті на хеш — безпечніше для serverless, ніж N=2^17)
+const PARALLELIZATION = 5;
 
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
@@ -36,4 +37,11 @@ async function verifyPassword(password, stored) {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-module.exports = { hashPassword, isPasswordHash, verifyPassword };
+/** true, якщо хеш створено слабшими параметрами, ніж поточні (його слід переписати після успішного входу). */
+function needsRehash(stored) {
+  if (!isPasswordHash(stored)) return true;
+  const [, n, r, p] = stored.split("$");
+  return Number(n) < COST || Number(r) < BLOCK_SIZE || Number(p) < PARALLELIZATION;
+}
+
+module.exports = { hashPassword, isPasswordHash, verifyPassword, needsRehash };

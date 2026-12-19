@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { hashPassword, verifyPassword, isPasswordHash } = require("../helpers/passwords");
+const { hashPassword, verifyPassword, isPasswordHash, needsRehash } = require("../helpers/passwords");
 const User = require("../models/User");
 
 test("хеш перевіряється правильним паролем і не приймає хибний", async () => {
@@ -26,6 +26,23 @@ test("хук збереження User хешує відкритий парол�
   const before = doc.password;
   await hook.call(doc);
   assert.strictEqual(doc.password, before);
+});
+
+test("новий хеш має параметри OWASP (N=2^14, r=8, p=5)", async () => {
+  const h = await hashPassword("x1y2z3w4");
+  const [, n, r, p] = h.split("$");
+  assert.deepStrictEqual([n, r, p], ["16384", "8", "5"]);
+  assert.ok(!needsRehash(h));
+});
+
+test("старий хеш (p=1) і відкритий пароль підлягають перехешуванню, але ще перевіряються", async () => {
+  const crypto = require("crypto");
+  const salt = crypto.randomBytes(16);
+  const key = crypto.scryptSync("oldpass1", salt, 64, { N: 16384, r: 8, p: 1 });
+  const old = `scrypt$16384$8$1$${salt.toString("base64url")}$${key.toString("base64url")}`;
+  assert.ok(await verifyPassword("oldpass1", old));
+  assert.ok(needsRehash(old));
+  assert.ok(needsRehash("plain"));
 });
 
 test("JSON користувача не містить пароля", () => {

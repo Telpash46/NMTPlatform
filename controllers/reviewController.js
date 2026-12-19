@@ -14,7 +14,7 @@ const { getTestingOpen, getReviewOpen } = require("../helpers/examAccess");
 const { isServiceAccountUser } = require("../helpers/accountFlags");
 const { subjectSlugToDisplay } = require("../helpers/subjectSlugs");
 const { scoreWholeTest } = require("../services/scoringService");
-const { verifyPassword, isPasswordHash, hashPassword } = require("../helpers/passwords");
+const { verifyPassword, needsRehash, hashPassword } = require("../helpers/passwords");
 
 const COOKIE_NAME = "nmt_review";
 const REVIEW_TTL_MS = 2 * 60 * 60 * 1000;
@@ -66,7 +66,7 @@ exports.login = async (req, res) => {
     }
     const userDoc = await User.findOne({ login, isActive: { $ne: false } });
     const validPassword = userDoc && await verifyPassword(password, userDoc.password);
-    if (validPassword && !isPasswordHash(userDoc.password)) {
+    if (validPassword && needsRehash(userDoc.password)) {
       userDoc.password = await hashPassword(password);
       await userDoc.save();
     }
