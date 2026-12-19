@@ -4,6 +4,8 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
+const { loginLimiter } = require("./helpers/rateLimits");
 const http = require("http");
 const https = require("https");
 
@@ -22,7 +24,16 @@ let appPromise;
 function createApp() {
   const app = express();
 
-  app.use(cors());
+  // За проксі Vercel справжня IP-адреса клієнта — в X-Forwarded-For
+  app.set("trust proxy", 1);
+  // CSP вимкнено: сторінки містять вбудовані скрипти, Pusher і вхід через Google; решта заголовків helmet діє.
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+  // Фронтенд віддається з того ж походження, тому CORS потрібен лише для явно вказаних джерел (CORS_ORIGINS=a,b).
+  const corsOrigins = String(process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (corsOrigins.length) app.use(cors({ origin: corsOrigins, credentials: true }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -92,6 +103,7 @@ function createApp() {
     res.sendFile(path.join(publicPath, "index.html"));
   });
 
+  app.use(["/login", "/login/google", "/review/login"], loginLimiter);
   app.use("/", authRoutes);
   app.use("/", questionRoutes);
   app.use("/", sessionRoutes);

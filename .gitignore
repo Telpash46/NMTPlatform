@@ -4,7 +4,6 @@ dist/
 .pip_local/
 venv/
 .venv/
-package-lock.json
 docs.zip
 question_stats_report.md
 audit_answer_keys.md

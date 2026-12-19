@@ -3,6 +3,8 @@ const router = express.Router();
 
 const { getQuestions } = require("../controllers/questionController");
 
-router.get("/questions", getQuestions);
+const { requireSessionOwner } = require("../helpers/studentAuth");
+
+router.get("/questions", requireSessionOwner(), getQuestions);
 
 module.exports = router;

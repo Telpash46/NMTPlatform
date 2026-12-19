@@ -1,0 +1,34 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const { hashPassword, verifyPassword, isPasswordHash } = require("../helpers/passwords");
+const User = require("../models/User");
+
+test("хеш перевіряється правильним паролем і не приймає хибний", async () => {
+  for (const pw of ["abc12345", "Пароль-1", "a b c", "x$y$z"]) {
+    const h = await hashPassword(pw);
+    assert.ok(isPasswordHash(h));
+    assert.ok(!h.includes(pw));
+    assert.ok(await verifyPassword(pw, h));
+    assert.ok(!(await verifyPassword(pw + "1", h)));
+  }
+});
+
+test("хеші одного пароля різні (сіль)", async () => {
+  assert.notStrictEqual(await hashPassword("same"), await hashPassword("same"));
+});
+
+test("хук збереження User хешує відкритий пароль і не хешує повторно", async () => {
+  const hook = User.schema.s.hooks._pres.get("save").find((h) => h.fn.name === "hashUserPassword").fn;
+  const doc = { password: "plain1234", isModified: () => true };
+  await hook.call(doc);
+  assert.ok(isPasswordHash(doc.password));
+  assert.ok(await verifyPassword("plain1234", doc.password));
+  const before = doc.password;
+  await hook.call(doc);
+  assert.strictEqual(doc.password, before);
+});
+
+test("JSON користувача не містить пароля", () => {
+  const u = new User({ name: "A", surname: "B", class: "11", login: "x", password: "secret" });
+  assert.strictEqual(u.toJSON().password, undefined);
+});

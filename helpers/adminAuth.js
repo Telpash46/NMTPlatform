@@ -10,7 +10,7 @@ const User = require("../models/User");
 const AppSecret = require("../models/AppSecret");
 
 /** Захищений обліковий запис: інші адміністратори не можуть його змінити чи видалити. */
-const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "pash7750@gmail.com").trim().toLowerCase();
+const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
 
 /**
  * Вбудований службовий вхід (login "admin"), не має запису в БД. Працює лише тоді, коли пароль задано

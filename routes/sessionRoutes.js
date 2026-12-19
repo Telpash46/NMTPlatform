@@ -3,6 +3,8 @@ const router = express.Router();
 const { serveCached } = require("../helpers/adminStats");
 const computers = require("../controllers/computerController");
 const { requireStaff, can } = require("../helpers/adminAuth");
+const { requireSessionOwner, requireSelf } = require("../helpers/studentAuth");
+const owner = requireSessionOwner();
 
 const {
   startSession,
@@ -75,16 +77,16 @@ router.get("/review/sessions/:id", review.requireReview, review.getSession);
 // (див. helpers/adminAuth.js). Маршрути без can(...) доступні будь-якій ролі адмінки.
 router.use("/admin", requireStaff);
 
-router.post("/start-session", startSession);
-router.post("/save-answer", saveAnswer);
-router.get("/session/:id", getSessionById);
-router.post("/finish-session", finishSession);
-router.get("/result/:sessionId", getResult);
-router.post("/update-block", updateBlock);
-router.post("/finish-block1", finishBlock1);
-router.post("/start-block2", startBlock2);
-router.post("/report-fullscreen-exit", reportFullscreenExit);
-router.post("/update-elective-subject", updateUserElectiveSubject);
+router.post("/start-session", requireSelf, startSession);
+router.post("/save-answer", owner, saveAnswer);
+router.get("/session/:id", owner, getSessionById);
+router.post("/finish-session", owner, finishSession);
+router.get("/result/:sessionId", requireSessionOwner({ requireFinished: true }), getResult);
+router.post("/update-block", owner, updateBlock);
+router.post("/finish-block1", owner, finishBlock1);
+router.post("/start-block2", owner, startBlock2);
+router.post("/report-fullscreen-exit", owner, reportFullscreenExit);
+router.post("/update-elective-subject", requireSelf, updateUserElectiveSubject);
 router.get("/admin/stats", (req, res) => serveCached(req, res, getAdminStats, "stats"));
 router.get("/admin/realtime-config", getRealtimeConfig);
 router.post("/computer/register", computers.registerComputer);

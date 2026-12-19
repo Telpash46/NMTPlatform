@@ -6,6 +6,7 @@ const { normalizeVariantNumber } = require("../helpers/variants");
 const { getVariantMode } = require("../helpers/variantMode");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 const adminAuth = require("../helpers/adminAuth");
+const studentAuth = require("../helpers/studentAuth");
 const { verifyPassword, isPasswordHash, hashPassword } = require("../helpers/passwords");
 
 /** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
@@ -38,6 +39,7 @@ exports.login = async (req, res) => {
     // Службовий вхід в адмінку без прив'язки до БД користувачів.
     if (login === "admin" && adminAuth.checkBuiltinAdminPassword(passwordText)) {
       const staff = await staffSession(req, res, adminAuth.BUILTIN_ADMIN_ID, "admin", "admin");
+      await studentAuth.setStudentCookie(req, res, adminAuth.BUILTIN_ADMIN_ID);
       return res.json({
         success: true,
         message: "Логін успішний",
@@ -100,6 +102,7 @@ exports.login = async (req, res) => {
       }
 
       const staff = await staffSession(req, res, user._id.toString(), login, roleRaw);
+      await studentAuth.setStudentCookie(req, res, user._id.toString());
       res.json({
         success: true,
         message: "Логін успішний",
@@ -227,5 +230,6 @@ exports.me = (req, res) => {
 /** POST /logout — завершує сесію адмінки. */
 exports.logout = (req, res) => {
   adminAuth.clearAuthCookie(req, res);
+  studentAuth.clearStudentCookie(req, res);
   res.json({ success: true });
 };
