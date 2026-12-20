@@ -1575,6 +1575,8 @@ const STUDENT_LOGIN_RE = /^[a-z0-9._-]{2,40}$/;
 
 function studentRow(u) {
   return {
+    // Показується лише адміністраторам із правом «Учні» (усі маршрути, що викликають studentRow, за ним закриті).
+    password: require("../helpers/passwordVault").decryptPassword(u.passwordEnc),
     id: String(u._id),
     periodId: u.periodId ? String(u.periodId) : "",
     fullName: `${String(u.surname || "").trim()} ${String(u.name || "").trim()}`.trim() || "—",
@@ -1629,6 +1631,7 @@ async function nextFreeStudentLogin() {
 /** POST /admin/students — body: { fullName, className, electiveSubject, login?, password? } */
 exports.createStudent = async (req, res) => {
   try {
+    await require("../helpers/passwordVault").ready();
     const parsed = parseStudentInput(req.body);
     if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
     const f = parsed.fields;
@@ -1667,6 +1670,7 @@ exports.createStudent = async (req, res) => {
 /** POST /admin/students/:id — body: { fullName, className, electiveSubject, login, password } (порожні login/password не змінюються) */
 exports.updateStudent = async (req, res) => {
   try {
+    await require("../helpers/passwordVault").ready();
     const id = String(req.params.id || "");
     if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: "Некоректний id" });
     const user = await User.findOne({ _id: id, ...STUDENT_FILTER });
@@ -1864,6 +1868,7 @@ exports.deleteAdminAccount = async (req, res) => {
 /** GET /admin/students — список створених учнів (логін/пароль для адмінки) */
 exports.getAdminStudents = async (req, res) => {
   try {
+    await require("../helpers/passwordVault").ready();
     const filter = {
       isActive: { $ne: false },
       $or: [{ role: { $exists: false } }, { role: "student" }],
@@ -1875,7 +1880,7 @@ exports.getAdminStudents = async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 100);
     if (q) filter.$and = [userSearchFilter(q)];
     let query = User.find(filter)
-      .select("name surname class electiveSubject login createdAt periodId")
+      .select("name surname class electiveSubject login createdAt periodId +passwordEnc")
       .sort({ createdAt: -1, _id: -1 });
     if (skip) query = query.skip(skip);
     if (limit) query = query.limit(limit);
@@ -1896,6 +1901,7 @@ exports.getAdminStudents = async (req, res) => {
 /** POST /admin/export/student-cards.pdf — body: { ids?: string[], q?: string, siteUrl?: string } */
 exports.exportStudentCardsPdf = async (req, res) => {
   try {
+    await require("../helpers/passwordVault").ready();
     const filter = {
       ...STUDENT_FILTER,
       ...scopeByPeriod(req),
@@ -1913,7 +1919,7 @@ exports.exportStudentCardsPdf = async (req, res) => {
     }
 
     const users = await User.find(filter)
-      .select("name surname class login")
+      .select("name surname class login +passwordEnc")
       .sort({ class: 1, surname: 1, name: 1, login: 1 })
       .limit(5000)
       .lean();

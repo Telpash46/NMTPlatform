@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const { hashPassword, isPasswordHash } = require("../helpers/passwords");
+const { encryptPassword } = require("../helpers/passwordVault");
 
 function isStudentDoc() {
   const role = String(this.role || "student").trim().toLowerCase();
@@ -14,6 +15,8 @@ const userSchema = new mongoose.Schema(
     class: { type: String, required: isStudentDoc, default: "", trim: true },
     login: { type: String, required: true, unique: true, trim: true, lowercase: true },
     password: { type: String, required: true },
+    /** Зашифрована копія пароля для показу адміністратору (див. helpers/passwordVault.js); на вхід не впливає. */
+    passwordEnc: { type: String, default: "", select: false },
     electiveSubject: { type: String, default: "", trim: true },
     /** За замовчуванням учень; не student — службовий режим (див. helpers/accountFlags). */
     role: { type: String, default: "student", trim: true, lowercase: true },
@@ -29,7 +32,9 @@ const userSchema = new mongoose.Schema(
 
 userSchema.pre("save", async function hashUserPassword() {
   if (this.isModified("password") && !isPasswordHash(this.password)) {
-    this.password = await hashPassword(this.password);
+    const plain = this.password;
+    this.passwordEnc = await encryptPassword(plain);
+    this.password = await hashPassword(plain);
   }
 });
 
@@ -40,6 +45,7 @@ userSchema.set("toJSON", {
     delete ret._id;
     delete ret.__v;
     delete ret.password;
+    delete ret.passwordEnc;
     ret.username = ret.login;
     if (ret.role == null || String(ret.role).trim() === "") ret.role = "student";
     return ret;

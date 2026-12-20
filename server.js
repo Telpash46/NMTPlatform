@@ -27,7 +27,16 @@ function createApp() {
   // За проксі Vercel справжня IP-адреса клієнта — в X-Forwarded-For
   app.set("trust proxy", 1);
   // CSP вимкнено: сторінки містять вбудовані скрипти, Pusher і вхід через Google; решта заголовків helmet діє.
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+  // COOP same-origin-allow-popups: інакше спливне вікно «Вхід через Google» не може повернути результат на сторінку.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+      referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    })
+  );
   // Фронтенд віддається з того ж походження, тому CORS потрібен лише для явно вказаних джерел (CORS_ORIGINS=a,b).
   const corsOrigins = String(process.env.CORS_ORIGINS || "")
     .split(",")

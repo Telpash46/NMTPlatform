@@ -1,7 +1,9 @@
+process.env.PASSWORD_VAULT_KEY = "test-vault-key";
 const test = require("node:test");
 const assert = require("node:assert");
 const { hashPassword, verifyPassword, isPasswordHash, needsRehash } = require("../helpers/passwords");
 const User = require("../models/User");
+const vault = require("../helpers/passwordVault");
 
 test("хеш перевіряється правильним паролем і не приймає хибний", async () => {
   for (const pw of ["abc12345", "Пароль-1", "a b c", "x$y$z"]) {
@@ -48,4 +50,22 @@ test("старий хеш (p=1) і відкритий пароль підляг�
 test("JSON користувача не містить пароля", () => {
   const u = new User({ name: "A", surname: "B", class: "11", login: "x", password: "secret" });
   assert.strictEqual(u.toJSON().password, undefined);
+});
+
+test("копія пароля для адмінки шифрується й розшифровується; хибний шифртекст дає порожньо", async () => {
+  await vault.ready();
+  const enc = await vault.encryptPassword("Пароль-123");
+  assert.ok(!enc.includes("Пароль-123"));
+  assert.strictEqual(vault.decryptPassword(enc), "Пароль-123");
+  assert.strictEqual(vault.decryptPassword(enc.slice(0, -2) + "xx"), "");
+  assert.strictEqual(vault.decryptPassword(""), "");
+});
+
+test("хук User зберігає шифровану копію разом із хешем", async () => {
+  await vault.ready();
+  const hook = User.schema.s.hooks._pres.get("save").find((h) => h.fn.name === "hashUserPassword").fn;
+  const doc = { password: "plain1234", isModified: () => true };
+  await hook.call(doc);
+  assert.ok(isPasswordHash(doc.password));
+  assert.strictEqual(vault.decryptPassword(doc.passwordEnc), "plain1234");
 });

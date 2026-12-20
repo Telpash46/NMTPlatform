@@ -7,6 +7,7 @@ const { getVariantMode } = require("../helpers/variantMode");
 const { normalizeComputerNumber, touchComputer, isComputerBlocked } = require("../helpers/computers");
 const adminAuth = require("../helpers/adminAuth");
 const studentAuth = require("../helpers/studentAuth");
+const { encryptPassword } = require("../helpers/passwordVault");
 const { verifyPassword, needsRehash, hashPassword } = require("../helpers/passwords");
 
 /** Для адміністраторів: ставить cookie сесії адмінки та повертає роль із правами. */
@@ -64,6 +65,7 @@ exports.login = async (req, res) => {
     // Перехешуємо відкритий пароль або хеш зі слабшими параметрами після успішного входу.
     if (user && needsRehash(user.password)) {
       userDoc.password = await hashPassword(passwordText);
+      userDoc.passwordEnc = await encryptPassword(passwordText); // пароль відновлюється для адмінки при першому вході
       await userDoc.save();
       user.password = userDoc.password;
     }
