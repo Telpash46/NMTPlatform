@@ -515,4 +515,4 @@ async function scoreWholeTest(session, answers) {
   };
 }
 
-module.exports = { scoreWholeTest };
+module.exports = { scoreWholeTest, scoreQuestion };
